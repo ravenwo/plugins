@@ -22,18 +22,48 @@ PLUGIN_DIR = ROOT / "catalog" / "plugins"
 INDEX = ROOT / "catalog" / "index.json"
 RAW_BASE = "https://raw.githubusercontent.com/ravenwo/plugins/main/catalog/plugins/"
 ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,63}$")
+# Built-in plugin IDs that Raven's Plugins tab and launcher still list although
+# they no longer have a crate folder here. A catalog plugin with one of these
+# IDs would be hidden in the app, so the catalog keeps them reserved too.
+RETIRED_BUNDLED = frozenset(
+    (
+        "client-theme",
+        "copy-emoji-markdown",
+        "copy-file-contents",
+        "custom-commands",
+        "custom-idle",
+        "fake-nitro",
+        "image-filename",
+        "message-click-actions",
+        "message-link-embeds",
+        "message-logger",
+        "mutual-group-dms",
+        "no-track",
+        "platform-indicators",
+        "quick-delete",
+        "reply-timestamp",
+        "server-info",
+        "show-connections",
+        "unindent",
+        "user-messages-pronouns",
+        "user-voice-show",
+        "valid-reply",
+    )
+)
 
 
 def bundled_plugins():
-    """Names of the bundled plugin crates in the root Cargo.toml workspace."""
+    """IDs Raven already treats as bundled or built-in."""
     path = ROOT / "Cargo.toml"
+    names = set(RETIRED_BUNDLED)
     if not path.is_file():
-        return set()
+        return names
     text = path.read_text(encoding="utf-8")
     block = re.search(r"members\s*=\s*\[(.*?)\]", text, re.S)
     if not block:
-        return set()
-    return set(re.findall(r'"([^"]+)"', block.group(1)))
+        return names
+    names.update(re.findall(r'"([^"]+)"', block.group(1)))
+    return names
 
 
 def header(source):
@@ -67,7 +97,9 @@ def entry(folder, bundled):
             f"{name}: folder name must be 1 to 64 lowercase letters, digits, - or _"
         )
     if name in bundled:
-        raise ValueError(f"{name}: is a bundled plugin; keep it out of catalog/plugins")
+        raise ValueError(
+            f"{name}: is a bundled or built-in plugin; keep it out of catalog/plugins"
+        )
     source_path = folder / "index.js"
     readme_path = folder / "README.md"
     if not source_path.is_file():

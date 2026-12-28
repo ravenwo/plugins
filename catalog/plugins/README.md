@@ -21,7 +21,7 @@ Include two files:
 - `@platform` is optional: `desktop`, `mobile`, or a comma-separated list such as `desktop, mobile`. Omit it to run everywhere.
 - `@enabled false` keeps the plugin off until the user turns it on.
 
-Do not use a bundled plugin ID here. Bundled plugins are the Rust folders at the root of this repository and ship with Raven.
+Do not use a bundled plugin ID here. Bundled plugins are the Rust folders at the root of this repository and ship with Raven. Built-in IDs that Raven lists in its Plugins tab, such as `no-track` and `fake-nitro`, are reserved too; the catalog generator rejects both.
 
 After adding or editing a folder, run:
 

@@ -54,8 +54,9 @@ Commit `catalog/index.json` with your plugin. The **Plugin catalog** workflow ch
 ## How Raven uses this repository
 
 - The [Raven repository](https://github.com/ravenwo/raven) includes this repository at `plugins-wasm/` as a git submodule. Its installer build packs every bundled plugin from here.
+- After a change merges here, the Raven app picks it up when its `plugins-wasm` submodule moves to the new commit: in the Raven repository run `git submodule update --remote plugins-wasm` and commit the change before the next installer build or release.
 - Raven reads `catalog/index.json` from `main` for the **Plugin Catalog** tab.
-- Bundled plugin IDs stay out of `catalog/plugins/`; the catalog generator rejects them.
+- Bundled plugin IDs, and built-in IDs that Raven lists in its Plugins tab, stay out of `catalog/plugins/`; the catalog generator rejects them.
 
 ## Contributing and license
 
