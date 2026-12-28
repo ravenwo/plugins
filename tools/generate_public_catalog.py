@@ -106,7 +106,9 @@ def entry(folder, bundled):
         raise ValueError(f"{name}: missing index.js")
     if not readme_path.is_file() or not readme_path.read_text(encoding="utf-8").strip():
         raise ValueError(f"{name}: missing README.md")
-    data = source_path.read_bytes()
+    # Hash the bytes GitHub serves: the blob stores LF line endings, also when
+    # a Windows checkout writes CRLF into the working tree.
+    data = source_path.read_bytes().replace(b"\r\n", b"\n")
     try:
         source = data.decode("utf-8")
     except UnicodeDecodeError as err:
