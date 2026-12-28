@@ -1,0 +1,32 @@
+name: Plugins
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "*/src/**"
+      - "*/Cargo.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/plugins.yml"
+  pull_request:
+    paths:
+      - "*/src/**"
+      - "*/Cargo.toml"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/workflows/plugins.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check every plugin builds
+        run: cargo check --workspace --target wasm32-unknown-unknown

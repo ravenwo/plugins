@@ -1,0 +1,30 @@
+name: Plugin bug
+description: Report a bug in a Raven plugin
+labels: [bug]
+body:
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin name
+      description: The plugin folder name, such as blur-nsfw.
+    validations:
+      required: true
+  - type: input
+    id: raven-version
+    attributes:
+      label: Raven version
+    validations:
+      required: true
+  - type: input
+    id: phoenix-build
+    attributes:
+      label: Discord Phoenix version/build and platform
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Include steps and what you expected instead. Remove account names and private content.
+    validations:
+      required: true

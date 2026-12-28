@@ -1,0 +1,17 @@
+name: Plugin request
+description: Suggest a new plugin for Raven
+labels: [enhancement]
+body:
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin idea
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: What should it do?
+      description: Explain what a user should be able to do and where in Discord.
+    validations:
+      required: true

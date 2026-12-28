@@ -1,0 +1,47 @@
+name: Plugin catalog
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "catalog/plugins/**"
+      - "tools/generate_public_catalog.py"
+      - "Cargo.toml"
+      - ".github/workflows/catalog.yml"
+  pull_request:
+    paths:
+      - "catalog/plugins/**"
+      - "catalog/index.json"
+      - "tools/generate_public_catalog.py"
+      - "Cargo.toml"
+      - ".github/workflows/catalog.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Check catalog index
+        if: github.event_name == 'pull_request'
+        run: python tools/generate_public_catalog.py --check
+      - name: Generate catalog index
+        if: github.event_name != 'pull_request'
+        run: python tools/generate_public_catalog.py
+      - name: Publish changes
+        if: github.event_name != 'pull_request'
+        run: |
+          if git diff --quiet -- catalog/index.json; then
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add catalog/index.json
+          git commit -m "Refresh plugin catalog [skip ci]"
+          git push
