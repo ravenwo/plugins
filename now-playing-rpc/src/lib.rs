@@ -33,8 +33,8 @@ use raven::plugin::{
    },
 };
 
-const NATIVE_URL: &str = "https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-3/raven_now_playing-x86_64-pc-windows-msvc.dll";
-const NATIVE_SHA256: &str = "bcb75ee6d942899ed5fcfa2507b8eed73c172d7af2bf10af245a7ce36aea4cd5";
+const NATIVE_URL: &str = "https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-4/raven_now_playing-x86_64-pc-windows-msvc.dll";
+const NATIVE_SHA256: &str = "98e4bcba6f244a939c4c14dd9e76c3e26c1d6aa4fd0360854412407e34bb0a26";
 const MAX_TEXT: usize = 128;
 const CACHE_LIMIT: usize = 60;
 const TRACK_WAIT_MS: u64 = 1000;
@@ -1108,15 +1108,19 @@ async fn tick(options: &Options) {
       return;
    }
 
-   let ends_at = (playing && media.duration_ms > 0.0).then(|| {
-      let left = (media.duration_ms - media.position_ms.min(media.duration_ms)).max(0.0);
-      now().saturating_add(left as u64)
-   });
+   let (started_at, ends_at) = if playing && media.duration_ms > 0.0 {
+      let duration = media.duration_ms.max(0.0);
+      let position = media.position_ms.clamp(0.0, duration);
+      let started = now().saturating_sub(position as u64);
+      (Some(started), Some(started.saturating_add(duration as u64)))
+   } else {
+      (None, None)
+   };
    let activity = Activity {
       kind: ActivityKind::Listening,
       details: Some(details.clone()),
       state: Some(second.clone()),
-      started_at: None,
+      started_at,
       ends_at,
       large_image,
       large_text: Some(large_text.clone()),
@@ -1172,7 +1176,7 @@ struct NowPlayingRpc;
    grants: [presence, http, native],
    description: "Shows what you are listening to on your profile: song, artist, cover art, time left and the current lyric line",
    warning: "Reads what Windows reports as playing, looks up lyrics and cover art on the internet, and runs its own helper library to read the Windows media session and browser reports",
-   version: "0.2.1",
+   version: "0.2.2",
    author: "Raven",
    platform: "windows",
    enabled: false,

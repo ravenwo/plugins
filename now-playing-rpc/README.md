@@ -39,6 +39,14 @@ only. A playing desktop player wins over a browser; a Pandora report wins over
 a browser media session. Extension reports have no timeline, so they show the
 artist instead of a lyric line.
 
+YouTube and YouTube Music report ads through Windows as songs. The Raven Web
+content script watches the YouTube player for an ad and tells the helper. While
+that report is fresh, the helper hides the browser session, so an ad never
+becomes an activity. The helper also drops browser sessions with clear ad text:
+the title `Video Ad`, `Advertisement` or `Ads`, an artist that starts with
+`YouTube Ads`, or a ` :15 | ` style duration marker. A playing desktop player
+still wins during an ad.
+
 ## How it works
 
 - `native/` exports `now_playing`, which asks Windows' Global System Media
@@ -54,7 +62,8 @@ artist instead of a lyric line.
   The second line is the current lyric line, else the artist, else the site or
   player name. A lyric line needs a known duration, so browser tabs and
   extension reports without one show the artist. The big picture is the cover
-  art. While playing, the activity counts down the time left.
+  art. While playing, the activity shows a playback progress bar with the track
+  position and total length.
 - Lyric and cover lookups try several title and artist pairs (raw, cleaned,
   and split in both orders when the artist is missing) and are cached for the
   last 60 songs. A new song waits up to a second for them so the first update is
@@ -82,7 +91,7 @@ time the plugin loads its library, and reloads the plugin when the user
 accepts. The library is a GitHub release asset of this repository, pinned by
 URL and SHA-256 in `src/lib.rs`:
 
-`https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-3/raven_now_playing-x86_64-pc-windows-msvc.dll`
+`https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-4/raven_now_playing-x86_64-pc-windows-msvc.dll`
 
 To change the helper library:
 

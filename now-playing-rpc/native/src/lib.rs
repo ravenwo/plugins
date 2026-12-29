@@ -479,6 +479,25 @@ fn strip_artist_prefix(title: &str, artist: &str) -> Option<(String, Option<Stri
    None
 }
 
+fn has_ad_duration_marker(title: &str) -> bool {
+   title.as_bytes().windows(6).any(|window| {
+      window[0] == b' '
+         && window[1] == b':'
+         && window[2].is_ascii_digit()
+         && window[3].is_ascii_digit()
+         && window[4] == b' '
+         && window[5] == b'|'
+   })
+}
+
+fn looks_like_ad(title: &str, artist: &str) -> bool {
+   let title = title.trim().to_ascii_lowercase();
+   let artist = artist.trim().to_ascii_lowercase();
+   matches!(title.as_str(), "video ad" | "advertisement" | "ads")
+      || artist.starts_with("youtube ads")
+      || has_ad_duration_marker(&title)
+}
+
 fn is_placeholder(title: &str, player: &str) -> bool {
    let lower = title.trim().to_ascii_lowercase();
    if lower.is_empty() {
@@ -600,6 +619,9 @@ fn reading_of(session: &Session, status: PlaybackStatus) -> Option<Reading> {
    if title.is_empty() {
       return None;
    }
+   if is_browser_player(&player) && looks_like_ad(&title, &artist) {
+      return None;
+   }
    let (duration_ms, position_ms) = timeline(session, status, rate);
    Some(Reading {
       player,
@@ -647,20 +669,37 @@ struct ReportBody {
    player: String,
 }
 
-struct StoredReport {
-   received: Instant,
-   reading:  Reading,
+enum Report {
+   Playback(Reading),
+   Ad,
+   Clear,
 }
 
-static REPORT: Mutex<Option<StoredReport>> = Mutex::new(None);
+enum StoredReport {
+   Playback(Reading),
+   Ad,
+}
 
-fn report_reading(body: &[u8]) -> Option<Reading> {
+struct StoredEntry {
+   received: Instant,
+   report:   StoredReport,
+}
+
+static REPORT: Mutex<Option<StoredEntry>> = Mutex::new(None);
+
+fn report_reading(body: &[u8]) -> Option<Report> {
    let body: ReportBody = serde_json::from_slice(body).ok()?;
+   let state = body.state.trim().to_ascii_lowercase();
+   if state == "idle" {
+      return Some(Report::Clear);
+   }
+   if state == "ad" {
+      return Some(Report::Ad);
+   }
    let title = body.title.trim().to_owned();
    if title.is_empty() {
       return None;
    }
-   let state = body.state.trim().to_ascii_lowercase();
    let status = if state == "playing" {
       "Playing"
    } else if state == "paused" {
@@ -676,7 +715,7 @@ fn report_reading(body: &[u8]) -> Option<Reading> {
       "" => player.clone(),
       name => name.to_owned(),
    };
-   Some(Reading {
+   Some(Report::Playback(Reading {
       player,
       source,
       title,
@@ -685,7 +724,7 @@ fn report_reading(body: &[u8]) -> Option<Reading> {
       duration_ms: 0,
       position_ms: 0,
       status: status.to_owned(),
-   })
+   }))
 }
 
 fn respond(stream: &mut TcpStream, status: &str) {
@@ -775,13 +814,18 @@ fn handle(mut stream: TcpStream) {
       respond(&mut stream, "400 Bad Request");
       return;
    };
-   let Some(reading) = report_reading(body) else {
+   let Some(report) = report_reading(body) else {
       respond(&mut stream, "400 Bad Request");
       return;
    };
-   *REPORT.lock().unwrap_or_else(PoisonError::into_inner) = Some(StoredReport {
+   let report = match report {
+      Report::Playback(reading) => Some(StoredReport::Playback(reading)),
+      Report::Ad => Some(StoredReport::Ad),
+      Report::Clear => None,
+   };
+   *REPORT.lock().unwrap_or_else(PoisonError::into_inner) = report.map(|report| StoredEntry {
       received: Instant::now(),
-      reading,
+      report,
    });
    respond(&mut stream, "204 No Content");
 }
@@ -807,10 +851,21 @@ fn ensure_listener() {
    });
 }
 
-fn fresh_report() -> Option<Reading> {
+enum FreshReport {
+   Playback(Reading),
+   Ad,
+}
+
+fn fresh_report() -> Option<FreshReport> {
    let guard = REPORT.lock().unwrap_or_else(PoisonError::into_inner);
    let stored = guard.as_ref()?;
-   (stored.received.elapsed() <= REPORT_TTL).then(|| stored.reading.clone())
+   if stored.received.elapsed() > REPORT_TTL {
+      return None;
+   }
+   Some(match &stored.report {
+      StoredReport::Playback(reading) => FreshReport::Playback(reading.clone()),
+      StoredReport::Ad => FreshReport::Ad,
+   })
 }
 
 fn choose(smtc: Option<Reading>, report: Option<Reading>) -> Option<Reading> {
@@ -838,12 +893,22 @@ fn choose(smtc: Option<Reading>, report: Option<Reading>) -> Option<Reading> {
    smtc.or(report)
 }
 
+fn resolve(smtc: Option<Reading>, report: Option<FreshReport>) -> Option<Reading> {
+   match report {
+      Some(FreshReport::Ad) => smtc.filter(|reading| {
+         reading.status == "Playing" && !is_browser_player(&reading.player)
+      }),
+      Some(FreshReport::Playback(reading)) => choose(smtc, Some(reading)),
+      None => choose(smtc, None),
+   }
+}
+
 fn read() -> Option<Reading> {
    ensure_listener();
    init_thread();
    let smtc = read_smtc();
    let report = fresh_report();
-   choose(smtc, report)
+   resolve(smtc, report)
 }
 
 fn push_string(out: &mut String, value: &str) {
@@ -1178,19 +1243,70 @@ mod tests {
 
    #[test]
    fn reports_from_the_extension_are_parsed() {
-      let reading = report_reading(
+      let Some(Report::Playback(reading)) = report_reading(
          br#"{"title":"Blinding Lights","artist":"The Weeknd","album":"After Hours","state":"Playing","source":"Pandora","player":"Google Chrome"}"#,
-      )
-      .expect("report parses");
+      ) else {
+         panic!("report parses");
+      };
       assert_eq!(reading.title, "Blinding Lights");
       assert_eq!(reading.artist, "The Weeknd");
       assert_eq!(reading.album, "After Hours");
       assert_eq!(reading.source, "Pandora");
       assert_eq!(reading.player, "Google Chrome");
       assert_eq!(reading.status, "Playing");
+      assert!(matches!(report_reading(br#"{"state":"Ad"}"#), Some(Report::Ad)));
+      assert!(matches!(report_reading(br#"{"title":"Song","state":"Ad"}"#), Some(Report::Ad)));
+      assert!(matches!(report_reading(br#"{"state":"Idle"}"#), Some(Report::Clear)));
       assert!(report_reading(br#"{"title":"","state":"Playing"}"#).is_none());
       assert!(report_reading(br#"{"title":"Song","state":"Stopped"}"#).is_none());
       assert!(report_reading(b"not json").is_none());
+   }
+
+   #[test]
+   fn browser_ad_titles_are_recognized() {
+      assert!(looks_like_ad("Video Ad", "YouTube Ads 310"));
+      assert!(looks_like_ad("US LAM 04774 Video", "YouTube Ads"));
+      assert!(looks_like_ad(
+         "Coin Flip - Guaranteed Approval :15 | Capital One",
+         "Capital One Bank"
+      ));
+      assert!(looks_like_ad("Advertisement", "Some Sponsor"));
+      assert!(!looks_like_ad("Video Games", "Lana Del Rey"));
+      assert!(!looks_like_ad("Ad", "Some Artist"));
+   }
+
+   #[test]
+   fn ad_reports_hide_browser_media_but_keep_desktop_players() {
+      let browser = sample("Google Chrome", "Playing");
+      let app = sample("Spotify", "Playing");
+      assert!(resolve(Some(browser.clone()), Some(FreshReport::Ad)).is_none());
+      assert!(resolve(None, Some(FreshReport::Ad)).is_none());
+      assert_eq!(
+         resolve(Some(app.clone()), Some(FreshReport::Ad))
+            .map(|reading| reading.player)
+            .as_deref(),
+         Some("Spotify")
+      );
+      let mut paused = browser.clone();
+      paused.status = "Paused".to_owned();
+      assert!(resolve(Some(paused), Some(FreshReport::Ad)).is_none());
+      let Some(Report::Playback(reading)) = report_reading(
+         br#"{"title":"Blinding Lights","artist":"The Weeknd","album":"After Hours","state":"Playing","source":"Pandora","player":"Google Chrome"}"#,
+      ) else {
+         panic!("report parses");
+      };
+      let mut tab = browser;
+      tab.source = "YouTube Music".to_owned();
+      assert_eq!(
+         resolve(Some(tab.clone()), Some(FreshReport::Playback(reading)))
+            .map(|reading| reading.source)
+            .as_deref(),
+         Some("Pandora")
+      );
+      assert_eq!(
+         resolve(Some(tab), None).map(|reading| reading.source).as_deref(),
+         Some("YouTube Music")
+      );
    }
 
    #[test]
