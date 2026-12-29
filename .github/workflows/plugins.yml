@@ -56,8 +56,8 @@ jobs:
           path: raven
       - name: Install wasm-opt
         run: |
-          sudo update
-          sudo install -y binaryen
+          sudo apt-get update
+          sudo apt-get install -y binaryen
       - name: Install the plugin toolchain
         run: rustup toolchain install nightly-2026-11-20 --profile minimal --component rust-src --target wasm32-unknown-unknown
       - name: Build the plugin packer
