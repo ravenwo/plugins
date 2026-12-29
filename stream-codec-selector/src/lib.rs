@@ -87,7 +87,7 @@ impl Options {
 struct StreamCodecSelector;
 
 #[raven_sdk::plugin(
-   platform: "desktop",
+   platform: ["desktop", "mobile"],
    settings: Options,
    grants: [],
    description: "Choose preferred video and audio codecs and a fallback video codec for streams",

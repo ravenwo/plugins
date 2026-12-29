@@ -26,7 +26,21 @@ The repository pins its Rust toolchain in `rust-toolchain.toml` (nightly with `r
 cargo build --release --target wasm32-unknown-unknown -p blur-nsfw
 ```
 
-The output is `target/wasm32-unknown-unknown/release/blur_nsfw.wasm`. Raven loads a smaller component wrapped by `raven-plugin-pack` from the Raven repository; the installer's `installer/build-windows.ps1` builds all plugins from this repository. Install [binaryen](https://github.com/WebAssembly/binaryen) (`wasm-opt`) to shrink the modules.
+The output is `target/wasm32-unknown-unknown/release/blur_nsfw.wasm`. That file is a raw WebAssembly module and Raven cannot load it directly: Raven loads a WebAssembly component wrapped by `raven-plugin-pack` from the Raven repository. The installers for Windows and macOS build and pack every plugin from this repository, and the **Plugins** workflow packs them on every `v*` tag and uploads `raven-plugins-wasm-v<version>.zip` to the GitHub release. Android and iOS builds download that packed zip from the release. Install [binaryen](https://github.com/WebAssembly/binaryen) (`wasm-opt`) to shrink the modules.
+
+### Platform labels
+
+Every plugin declares where it works with `platform:` in `#[raven_sdk::plugin(...)]`:
+
+| Label | Meaning |
+| :--- | :--- |
+| `platform: "desktop"` | Desktop Raven only (Windows, Linux, macOS) |
+| `platform: "mobile"` | Android and iOS only |
+| `platform: ["desktop", "mobile"]` | Desktop and mobile Raven |
+| `platform: "android"`, `"ios"`, `"windows"`, `"linux"`, `"macos"` | One operating system (add an architecture such as `"windows-x86_64"` when needed) |
+| no `platform` | Every platform Raven runs on |
+
+Raven checks the label before it starts a plugin on a device. Mobile Raven supports only these plugin features: the `NoHaptics`, `StreamCodecs`, `OpenUnloadedUsers` and `FavoriteMedia` tweaks; the `ComposerActions`, `HeaderActions` and `GifPicker` mount slots; message menu actions only (user, channel and guild menus are desktop only); and the `Radio` and `Checkbox` page controls. Hide IDs, message rewrite, Discord request hooks, gateway events, commands, settings, storage, pages and themes work on both. A plugin that uses a desktop-only tweak, slot, menu or page control must say `platform: "desktop"` (or its OS) so mobile Raven does not try to start it.
 
 Check the whole workspace before you open a pull request:
 
@@ -56,6 +70,7 @@ Commit `catalog/index.json` with your plugin. The **Plugin catalog** workflow ch
 - The [Raven repository](https://github.com/ravenwo/raven) includes this repository at `plugins-wasm/` as a git submodule. Its installer build packs every bundled plugin from here.
 - After a change merges here, the Raven app picks it up when its `plugins-wasm` submodule moves to the new commit: in the Raven repository run `git submodule update --remote plugins-wasm` and commit the change before the next installer build or release.
 - Raven reads `catalog/index.json` from `main` for the **Plugin Catalog** tab.
+- Tagging `v<version>` starts the **Plugins** workflow's `pack` job. It builds every bundled plugin with `raven-plugin-pack` and publishes `raven-plugins-wasm-v<version>.zip` on the GitHub release; Raven for Android and iOS download that zip. Do not reuse a tag after changing plugin sources: bump the version and tag again.
 - Bundled plugin IDs, and built-in IDs that Raven lists in its Plugins tab, stay out of `catalog/plugins/`; the catalog generator rejects them.
 
 ## Contributing and license

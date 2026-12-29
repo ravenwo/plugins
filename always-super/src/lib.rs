@@ -297,6 +297,7 @@ async fn react(path: String) {
 struct AlwaysSuper;
 
 #[raven_sdk::plugin(
+   platform: "desktop",
    settings: Options,
    grants: [discord_write, gateway],
    description: "Sends every reaction you add as a super reaction",

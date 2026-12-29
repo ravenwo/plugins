@@ -11,6 +11,7 @@ on:
       - "Cargo.lock"
       - "rust-toolchain.toml"
       - ".github/workflows/plugins.yml"
+    tags: ["v*"]
   pull_request:
     paths:
       - "*/src/**"
@@ -23,7 +24,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   check:
@@ -41,3 +42,62 @@ jobs:
         run: |
           cargo test --release --manifest-path now-playing-rpc/native/Cargo.toml
           cargo build --release --manifest-path now-playing-rpc/native/Cargo.toml
+
+  pack:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: plugins
+      - uses: actions/checkout@v4
+        with:
+          repository: ravenwo/raven
+          path: raven
+      - name: Install wasm-opt
+        run: |
+          sudo update
+          sudo install -y binaryen
+      - name: Install the plugin toolchain
+        run: rustup toolchain install nightly-2026-11-20 --profile minimal --component rust-src --target wasm32-unknown-unknown
+      - name: Build the plugin packer
+        working-directory: raven
+        run: cargo build --release -p raven-plugin-pack
+      - name: Pack the bundled plugins as WebAssembly components
+        run: |
+          dirs=()
+          for dir in plugins/*/; do
+            name="$(basename "$dir")"
+            [[ "$name" == "target" || "$name" == "out" ]] && continue
+            [[ -f "$dir/Cargo.toml" ]] && dirs+=("plugins/$name")
+          done
+          echo "Packing ${#dirs[@]} plugins"
+          raven/target/release/raven-plugin-pack "${dirs[@]}" --out dist/plugins
+      - name: Zip the packed plugins
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          (cd dist/plugins && zip -q -r "../raven-plugins-wasm-v${version}.zip" .)
+      - name: Publish the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          zip="dist/raven-plugins-wasm-v${version}.zip"
+          notes="$RUNNER_TEMP/release-notes.md"
+          {
+            echo "Raven Plugins v${version}: every bundled plugin built as a packed WebAssembly component, ready for Raven on desktop, Android and iOS."
+            echo
+            echo "- \`raven-plugins-wasm-v${version}.zip\`: 68 packed \`.wasm\` plugin components. Use these; the raw modules in v1.0.0 are not loadable by Raven."
+            echo "- Each plugin manifest carries its platform label (\`desktop\`, \`mobile\`, or a specific OS target), so Raven only starts the plugins that work on the device."
+            echo
+            echo "Built from ravenwo/plugins at $(git -C plugins rev-parse --short HEAD) with raven-plugin-pack."
+          } > "$notes"
+          title="Raven Plugins v${version}"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$zip" --clobber
+            gh release edit "$GITHUB_REF_NAME" --title "$title" --notes-file "$notes"
+          else
+            gh release create "$GITHUB_REF_NAME" "$zip" --title "$title" --notes-file "$notes"
+          fi
