@@ -711,6 +711,10 @@ fn report_reading(body: &[u8]) -> Option<Report> {
       "" => "Browser".to_owned(),
       name => name.to_owned(),
    };
+   let artist = body.artist.trim().to_owned();
+   if is_browser_player(&player) && looks_like_ad(&title, &artist) {
+      return Some(Report::Ad);
+   }
    let source = match body.source.trim() {
       "" => player.clone(),
       name => name.to_owned(),
@@ -719,7 +723,7 @@ fn report_reading(body: &[u8]) -> Option<Report> {
       player,
       source,
       title,
-      artist: body.artist.trim().to_owned(),
+      artist,
       album: body.album.trim().to_owned(),
       duration_ms: 0,
       position_ms: 0,
@@ -1257,6 +1261,14 @@ mod tests {
       assert!(matches!(report_reading(br#"{"state":"Ad"}"#), Some(Report::Ad)));
       assert!(matches!(report_reading(br#"{"title":"Song","state":"Ad"}"#), Some(Report::Ad)));
       assert!(matches!(report_reading(br#"{"state":"Idle"}"#), Some(Report::Clear)));
+      assert!(matches!(
+         report_reading(br#"{"title":"Advertisement","artist":"Sponsor","state":"Playing","source":"Raven Web","player":"Google Chrome"}"#),
+         Some(Report::Ad)
+      ));
+      assert!(matches!(
+         report_reading(br#"{"title":"Video Ad","artist":"Acme","state":"Playing","source":"Raven Web","player":"Microsoft Edge"}"#),
+         Some(Report::Ad)
+      ));
       assert!(report_reading(br#"{"title":"","state":"Playing"}"#).is_none());
       assert!(report_reading(br#"{"title":"Song","state":"Stopped"}"#).is_none());
       assert!(report_reading(b"not json").is_none());

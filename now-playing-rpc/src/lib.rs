@@ -33,8 +33,8 @@ use raven::plugin::{
    },
 };
 
-const NATIVE_URL: &str = "https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-4/raven_now_playing-x86_64-pc-windows-msvc.dll";
-const NATIVE_SHA256: &str = "98e4bcba6f244a939c4c14dd9e76c3e26c1d6aa4fd0360854412407e34bb0a26";
+const NATIVE_URL: &str = "https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-5/raven_now_playing-x86_64-pc-windows-msvc.dll";
+const NATIVE_SHA256: &str = "c222756fc9afae26770e08eecea2502b3aff2d55b8dcb0dc343453edb7c2702d";
 const MAX_TEXT: usize = 128;
 const CACHE_LIMIT: usize = 60;
 const TRACK_WAIT_MS: u64 = 1000;
@@ -1176,7 +1176,7 @@ struct NowPlayingRpc;
    grants: [presence, http, native],
    description: "Shows what you are listening to on your profile: song, artist, cover art, time left and the current lyric line",
    warning: "Reads what Windows reports as playing, looks up lyrics and cover art on the internet, and runs its own helper library to read the Windows media session and browser reports",
-   version: "0.2.2",
+   version: "0.2.3",
    author: "Raven",
    platform: "windows",
    enabled: false,

@@ -44,8 +44,10 @@ content script watches the YouTube player for an ad and tells the helper. While
 that report is fresh, the helper hides the browser session, so an ad never
 becomes an activity. The helper also drops browser sessions with clear ad text:
 the title `Video Ad`, `Advertisement` or `Ads`, an artist that starts with
-`YouTube Ads`, or a ` :15 | ` style duration marker. A playing desktop player
-still wins during an ad.
+`YouTube Ads`, or a ` :15 | ` style duration marker. A browser playback report
+from the extension with that ad text is also treated as an ad, so a Pandora ad
+with clear ad text never becomes an activity. A playing desktop player still
+wins during an ad.
 
 ## How it works
 
@@ -91,7 +93,7 @@ time the plugin loads its library, and reloads the plugin when the user
 accepts. The library is a GitHub release asset of this repository, pinned by
 URL and SHA-256 in `src/lib.rs`:
 
-`https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-4/raven_now_playing-x86_64-pc-windows-msvc.dll`
+`https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-5/raven_now_playing-x86_64-pc-windows-msvc.dll`
 
 To change the helper library:
 
