@@ -18,7 +18,8 @@ No Spotify login or tokens are used. Lyrics come from
   Transport Controls what is playing and replies with JSON.
 - The plugin loads the helper library once the user allows native code, checks
   it every `pollMs` and sets a Listening activity for the application ID in the
-  settings.
+  settings. A media read that takes over 150 ms is given up and tried again on
+  the next check, so a stuck player cannot hold the thread.
 - The first line is `Song — Artist` while a lyric line is shown, else `Song`.
   The second line is the current lyric line, else the artist. The big picture is
   the cover art. While playing, the activity counts down the time left.
@@ -32,8 +33,13 @@ No Spotify login or tokens are used. Lyrics come from
 | `application` | `1587241270999523520` | Discord application ID; its name becomes the activity name. |
 | `showLyric` | on | Show the current lyric line instead of the artist on the second line. |
 | `showWhenPaused` | on | Keep the activity while paused. |
-| `pollMs` | 250 | How often to check what is playing. |
+| `pollMs` | 500 | How often to check what is playing. |
 | `minUpdateMs` | 200 | Smallest gap between updates; raise it if Discord drops lyric updates. |
+
+The plugin sends a new activity at every lyric line change. Discord lets a
+client set its status 5 times per 20 seconds and silently drops extra updates,
+so on a fast song some lines may not land. Raise `minUpdateMs` to `4000` to
+stay inside Discord's limit.
 
 ## The helper library
 

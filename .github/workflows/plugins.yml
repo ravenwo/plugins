@@ -37,5 +37,7 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Build the now-playing-rpc helper library
-        run: cargo build --release --manifest-path now-playing-rpc/native/Cargo.toml
+      - name: Test and build the now-playing-rpc helper library
+        run: |
+          cargo test --release --manifest-path now-playing-rpc/native/Cargo.toml
+          cargo build --release --manifest-path now-playing-rpc/native/Cargo.toml

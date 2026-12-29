@@ -13,6 +13,7 @@ use std::{
    ffi::c_void,
    time::{
       Duration,
+      Instant,
       SystemTime,
       UNIX_EPOCH,
    },
@@ -63,14 +64,24 @@ fn init_thread() {
    });
 }
 
+/// How long one WinRT async call may take before the read gives up. The host
+/// runs this library on the thread that drives every wasm plugin, so a hung
+/// player must not hold it.
+const WAIT_MS: u64 = 150;
+
 /// Waits for a WinRT async operation without an executor: WinRT finishes on
-/// its own thread pool, so polling its status is enough.
+/// its own thread pool, so polling its status is enough. Gives up at the
+/// deadline.
 macro_rules! wait {
    ($call:expr) => {{
       let operation: IAsyncOperation<_> = $call.ok()?;
+      let deadline = Instant::now() + Duration::from_millis(WAIT_MS);
       loop {
          if operation.Status().ok()? != AsyncStatus::Started {
             break operation.GetResults().ok()?;
+         }
+         if Instant::now() >= deadline {
+            return None;
          }
          std::thread::sleep(Duration::from_millis(1));
       }
@@ -219,14 +230,7 @@ fn position_at(
    (duration_ms, position_ms)
 }
 
-fn timeline(session: &Session, status: PlaybackStatus) -> (i64, i64) {
-   let rate = session
-      .GetPlaybackInfo()
-      .and_then(|info| info.PlaybackRate())
-      .and_then(|rate| rate.Value())
-      .ok()
-      .filter(|rate| rate.is_finite() && (0.0..=16.0).contains(rate))
-      .unwrap_or(1.0);
+fn timeline(session: &Session, status: PlaybackStatus, rate: f64) -> (i64, i64) {
    let Ok(timeline) = session.GetTimelineProperties() else {
       return (0, 0);
    };
@@ -257,7 +261,18 @@ fn read() -> Option<Reading> {
    init_thread();
    let manager: Manager = wait!(Manager::RequestAsync());
    let session = pick(&manager)?;
-   let status = status_of(&session);
+   // One playback query for both the status and the rate.
+   let playback = session.GetPlaybackInfo().ok();
+   let status = playback
+      .as_ref()
+      .and_then(|info| info.PlaybackStatus().ok())
+      .unwrap_or(PlaybackStatus::Closed);
+   let rate = playback
+      .as_ref()
+      .and_then(|info| info.PlaybackRate().ok())
+      .and_then(|rate| rate.Value().ok())
+      .filter(|rate| rate.is_finite() && (0.0..=16.0).contains(rate))
+      .unwrap_or(1.0);
    let player = friendly_player(
       &session
          .SourceAppUserModelId()
@@ -286,7 +301,7 @@ fn read() -> Option<Reading> {
          .map(|album| album.to_string())
          .unwrap_or_default(),
    );
-   let (duration_ms, position_ms) = timeline(&session, status);
+   let (duration_ms, position_ms) = timeline(&session, status, rate);
    Some(Reading {
       player,
       title,

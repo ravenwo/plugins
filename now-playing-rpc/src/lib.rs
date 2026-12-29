@@ -42,14 +42,14 @@ use raven::plugin::{
 /// The Windows helper library, published as a release asset of
 /// `ravenwo/plugins`, and the SHA-256 the host checks it against.
 const NATIVE_URL: &str = "https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-1/raven_now_playing-x86_64-pc-windows-msvc.dll";
-const NATIVE_SHA256: &str = "ba0a10f81f7fb470297b884d222fd926f40d4936bd441884a29ac8198efcc75d";
+const NATIVE_SHA256: &str = "c6785601345281a5e547aa54129aaae78d3f3ac93a4641b1db68ba6c8fa0e980";
 /// Discord shows at most this many characters in an activity line.
 const MAX_TEXT: usize = 128;
 /// Lyric and cover entries kept; the oldest is dropped first.
 const CACHE_LIMIT: usize = 60;
 /// How long the first update of a new song waits for its lyric and cover.
 const TRACK_WAIT_MS: u64 = 1000;
-const DEFAULT_POLL_MS: f64 = 250.0;
+const DEFAULT_POLL_MS: f64 = 500.0;
 /// Wait before asking again when the helper library could not be loaded.
 const RETRY_MS: u64 = 5000;
 const NOTHING: &str = "nothing";
@@ -80,7 +80,7 @@ struct Options {
       key = "pollMs",
       title = "Check every (ms)",
       description = "How often the plugin asks Windows what is playing",
-      default = 250.0
+      default = 500.0
    )]
    poll_ms:          f64,
    #[setting(
@@ -1007,8 +1007,9 @@ async fn tick(options: &Options) {
    let large_text = truncate(&hover);
    let large_image = view.cover.clone().filter(|url| !url.is_empty());
 
+   let track_changed = STATE.with_borrow(|state| state.last_track_key != key);
    let signature = format!(
-      "{}|{}|{}|{}|{}",
+      "{application}|{}|{}|{}|{}|{}",
       if playing { "playing" } else { "paused" },
       details,
       second,
@@ -1019,7 +1020,7 @@ async fn tick(options: &Options) {
       return;
    }
 
-   if STATE.with_borrow(|state| state.last_track_key != key) {
+   if track_changed {
       let hold = STATE.with_borrow_mut(|state| {
          if state.pending_key != key {
             state.pending_key = key.clone();
@@ -1073,7 +1074,12 @@ async fn tick(options: &Options) {
          if !lyric.is_empty() {
             let _ = write!(line, " | \"{lyric}\"");
          }
-         write(Level::Info, &format!("now-playing-rpc: {line}"));
+         let level = if track_changed {
+            Level::Info
+         } else {
+            Level::Debug
+         };
+         write(level, &format!("now-playing-rpc: {line}"));
       }
       Err(err) => {
          warn_once("presence", &format!("now-playing-rpc: {}", problem(err)));
