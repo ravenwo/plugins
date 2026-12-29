@@ -54,14 +54,9 @@ use raven::plugin::{
 };
 use raven_sdk::Event;
 
-/// The SDK names no `CALL_UPDATE`, which carries the rings Discord sends again
-/// into a call already going.
 const CALL_UPDATE: &str = "CALL_UPDATE";
 const IGNORED: &str = "ignored";
-/// Where an `ignored` value this version can't read is moved, so the next
-/// toggle doesn't overwrite it.
 const UNREADABLE: &str = "ignored.unreadable";
-/// Added to a reply when the change couldn't be saved.
 const UNSAVED: &str = " (couldn't save it, so it lasts until Discord restarts)";
 
 #[derive(raven_sdk::Settings)]
@@ -108,7 +103,6 @@ struct Saved {
    ids: Vec<String>,
 }
 
-/// What the plugin holds. Dropping it takes the hooks, command and rows down.
 struct Held {
    _hooks:   Vec<Subscription>,
    _command: Option<Command>,
@@ -117,26 +111,17 @@ struct Held {
 
 #[derive(Default)]
 struct State {
-   /// Users and channels added from `/ignorecalls` or the menu.
    ignored: Vec<u64>,
-   /// Who else is in each ongoing call, from `CALL_CREATE` and later voice
-   /// state updates, since `CALL_UPDATE` carries no voice states.
    callers: HashMap<u64, Vec<u64>>,
-   /// Calls already announced, so each repeated ring doesn't toast again.
    noticed: HashSet<u64>,
 }
 
 thread_local! {
    static STATE: RefCell<State> = RefCell::new(State::default());
    static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };
-   /// Set when an unreadable saved list couldn't be copied aside, so edits
-   /// stay in memory rather than overwrite the only copy.
    static FROZEN: Cell<bool> = const { Cell::new(false) };
 }
 
-/// The IDs and mentions in `text`, separated by commas or spaces. Anything
-/// else is skipped, so a pasted message link doesn't add its guild, channel and
-/// message IDs.
 fn typed_ids(text: &str) -> Vec<u64> {
    text
       .split(|c: char| c == ',' || c.is_whitespace())
@@ -183,7 +168,6 @@ fn load() -> Vec<u64> {
    Vec::new()
 }
 
-/// False when the list couldn't be saved, so the change lasts until restart.
 fn save(ignored: &[u64]) -> bool {
    if FROZEN.get() {
       return false;
@@ -209,8 +193,6 @@ fn ignored(id: u64) -> bool {
    STATE.with_borrow(|state| state.ignored.contains(&id))
 }
 
-/// Puts `id` on the saved list or takes it off, false when the list couldn't
-/// be saved. Repeating it changes nothing more.
 fn set_ignored(id: u64, on: bool) -> bool {
    STATE.with_borrow_mut(|state| {
       let at = state.ignored.iter().position(|&known| known == id);
@@ -225,7 +207,6 @@ fn set_ignored(id: u64, on: bool) -> bool {
    })
 }
 
-/// What else still silences calls once the saved list no longer does.
 fn still_silenced() -> &'static str {
    if Options::load().all {
       ". Ignore every call is still on"
@@ -234,8 +215,6 @@ fn still_silenced() -> &'static str {
    }
 }
 
-/// Follows people into and out of the calls `callers` knows, so a ring from
-/// someone who joined after `CALL_CREATE` is still matched.
 fn track(json: &Value, me: u64) {
    if json.kind() == Kind::Array {
       for item in json.items() {
@@ -269,9 +248,6 @@ fn ids(value: Option<Value>) -> Vec<u64> {
    })
 }
 
-/// Takes `me` out of the call's `ringing`, which is what makes Discord ring
-/// and open its incoming call screen. The call itself stays, so it can still be
-/// joined from its DM.
 fn unring(payload: &Payload, json: &Value, me: u64, ringing: &[u64]) -> Result<(), String> {
    let kept = ringing
       .iter()
@@ -330,7 +306,6 @@ fn row(tag: Hook, label: &str) -> Option<Action> {
    };
    match add_menu_action(tag.into(), MenuTarget::User, &action) {
       Ok(row) => Some(row),
-      // Phones have no person menu, so they use the command alone.
       Err(UiError::NotOnThisPlatform) => None,
       Err(err) => {
          write(

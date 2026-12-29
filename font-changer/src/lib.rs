@@ -32,7 +32,6 @@ use raven::plugin::{
    },
 };
 
-/// The two font slots desktop has, by setting and storage key.
 const SLOTS: [(&str, &str); 2] = [("main", "Main font"), ("mono", "Code font")];
 
 thread_local! {
@@ -55,7 +54,6 @@ fn row(label: &str) -> Choice {
    }
 }
 
-/// Storage holds JSON, so a family is kept as a JSON string.
 fn quoted(text: &str) -> String {
    format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
@@ -80,7 +78,6 @@ fn show_fonts() {
    }
 }
 
-/// The setting holds the search, and the family picked from its matches is stored.
 async fn search(slot: &str, query: &str) {
    let wanted = query.trim().to_lowercase();
    if wanted.is_empty() {
@@ -182,7 +179,6 @@ fn face(value: &str) -> Face {
    }
 }
 
-/// Text already on screen keeps its font until Discord restarts, so a live pick offers one.
 async fn select(face: Face, live: bool) {
    if let Err(err) = set_face(face).await {
       return failed(&err);

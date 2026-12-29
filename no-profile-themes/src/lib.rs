@@ -73,8 +73,6 @@ thread_local! {
    static INTERCEPTORS: RefCell<Vec<Interceptor>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Strips theming everywhere in `json`, leaving the user's own when they keep
-/// it.
 fn strip(json: &Value) {
    let keep = Options::load()
       .keep_own

@@ -12,9 +12,6 @@ use raven::plugin::{
 };
 use raven_sdk::Tweak;
 
-// Like Vencord's ViewIcons. A profile's avatar opens in Discord's media viewer
-// without the copy and save its menu and buttons offer for an attachment.
-// The unlock gives them back for as long as the plugin is on.
 
 thread_local! {
    static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };

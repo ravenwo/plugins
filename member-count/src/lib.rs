@@ -71,9 +71,7 @@ const SEPARATORS: [(&str, char); 23] = [
    ("vi", '.'),
 ];
 
-/// How long the counts are kept before a tooltip asks for them again.
 const FRESH_MS: u64 = 5 * 60_000;
-/// The most servers `/users/@me/guilds` returns at once.
 const PAGE: usize = 200;
 
 #[derive(Clone, Default)]
@@ -84,9 +82,7 @@ struct Counts {
 
 struct State {
    counts:     HashMap<u64, Counts>,
-   /// When `counts` came, 0 before they have.
    fetched_at: u64,
-   /// Whether a fetch is running, so tooltips opening meanwhile start none.
    fetching:   bool,
    separator:  Option<char>,
    tooltip:    Option<Decorator>,
@@ -149,7 +145,6 @@ fn tooltip_row(guild: u64) -> Option<Rendered> {
    if let Some(online) = counts.online {
       pieces.push(icon(DOT, ONLINE));
       pieces.push(number(online, ONLINE));
-      // A wider gap between the two counts than within each.
       pieces.push(Piece {
          text:  "  ".to_owned(),
          color: None,
@@ -161,7 +156,6 @@ fn tooltip_row(guild: u64) -> Option<Rendered> {
    Some(Rendered { pieces, tint: None })
 }
 
-/// The account's language, for the thousands separator.
 async fn localize() {
    let settings = sql(USER_SETTINGS.to_owned(), Vec::new()).await.ok();
    let locale = settings
@@ -182,9 +176,6 @@ async fn localize() {
    STATE.with_borrow_mut(|state| state.separator = Some(separator));
 }
 
-/// Every server's counts from `/users/@me/guilds`, one request per
-/// [`PAGE`] servers, so the first tooltip draws both counts together and the
-/// rest draw at once.
 async fn fetch() -> Result<(), String> {
    if STATE.with_borrow(|state| state.separator.is_none()) {
       localize().await;

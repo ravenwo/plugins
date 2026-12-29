@@ -16,16 +16,11 @@ use raven::plugin::{
    ui::notify,
 };
 
-/// The sessions already seen, by `id_hash`, under `seen:<user id>` for each
-/// account.
 const SEEN: &str = "seen:";
-/// Before Phoenix's first request of its own there is no session to ask with.
 const NOT_READY_RETRY_MS: u32 = 15_000;
 const MIN_INTERVAL_MIN: f64 = 5.0;
 const MAX_INTERVAL_MIN: f64 = 60.0;
 const DEFAULT_INTERVAL_MIN: f64 = 20.0;
-/// Host `sleep` caps one call at one hour; chunking normal waits at one minute
-/// also lets interval setting edits take effect promptly.
 const SLEEP_SLICE_MS: u64 = 60_000;
 const MAX_SLEEP_MS: u64 = 3_600_000;
 const MAX_COOLDOWN_MS: u64 = 86_400_000;
@@ -72,12 +67,9 @@ struct Seen {
 enum Checked {
    Done,
    NotReady,
-   /// Discord's cooldown in milliseconds.
    RateLimited(u64),
 }
 
-/// Like "Windows · Discord Client · Berlin, Germany", skipping what Discord
-/// left out.
 fn describe(info: Option<&ClientInfo>) -> String {
    let parts = info
       .map(|client| [&client.os, &client.platform, &client.location])
@@ -183,8 +175,6 @@ async fn check() -> Checked {
       write(Level::Warn, "session-notifier: empty sessions response");
       return Checked::Done;
    }
-   // An account switch during the request leaves a reply that belongs to the
-   // previous account.
    if current_user() != Some(me) {
       return Checked::NotReady;
    }
@@ -199,8 +189,6 @@ async fn check() -> Checked {
       }
       parsed
    });
-   // The first check on an account only records what is there, so turning the
-   // plugin on doesn't announce every device already signed in.
    if let Some(stored) = stored {
       for session in sessions
          .user_sessions
@@ -214,7 +202,6 @@ async fn check() -> Checked {
          );
       }
    }
-   // Only current sessions are kept, so ended ones don't pile up.
    let current = Seen {
       ids: sessions
          .user_sessions

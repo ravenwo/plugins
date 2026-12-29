@@ -33,8 +33,6 @@ use raven::plugin::{
 };
 use raven_sdk::Event;
 
-// Only guilds joined within this window of the local clock count as newly
-// joined.
 const RECENT_JOIN_MS: u64 = 120_000;
 
 #[derive(Clone, Copy, raven_sdk::Choice)]
@@ -362,7 +360,6 @@ async fn apply_guild_settings(guild_id: u64, expected_account: Option<u64>) -> b
       suppress_everyone: options.everyone,
       suppress_roles: options.role,
       mute_scheduled_events: options.events,
-      // Discord highlight levels: 1 = disabled, 0 = default.
       notify_highlights: u8::from(options.highlights),
       hide_muted_channels: options.hide_muted_channels,
       message_notifications,
@@ -422,8 +419,6 @@ impl Plugin for NewGuildSettings {
          author:  None,
       };
       let mut hooks = Vec::with_capacity(3);
-      // Mobile Phoenix does not expose READY in its gateway registry; account
-      // switches are still detected via `current_user()` on guild events.
       let ready_subscribed = if matches!(running_on(), Platform::Android | Platform::Ios) {
          false
       } else {
@@ -505,8 +500,6 @@ impl Plugin for NewGuildSettings {
                if state.known_guilds.contains(&guild_id) || state.in_flight.contains(&guild_id) {
                   return None;
                }
-               // Mark stale joins and self-created servers as known without
-               // patching them.
                if !is_recent || (state.self_id.is_some() && owner_id == state.self_id) {
                   state.known_guilds.insert(guild_id);
                   return None;

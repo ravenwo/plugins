@@ -46,7 +46,6 @@ struct Options {
    hide:   Hide,
 }
 
-/// Quest ids already announced as new, and as ready to claim.
 #[derive(Default, raven_sdk::FromJson, raven_sdk::ToJson)]
 struct Known {
    seen:  Vec<String>,
@@ -82,8 +81,6 @@ fn rewards(quest: &Value) -> String {
    names.join(", ")
 }
 
-/// One banner for the whole response, since a phone shows only the newest
-/// banner and two lines of its body.
 fn banner(new: &[(String, String)], ready: &[(String, String)]) {
    let title = match (new.len(), ready.len()) {
       (0, 0) => return,
@@ -108,7 +105,6 @@ fn banner(new: &[(String, String)], ready: &[(String, String)]) {
 }
 
 fn announce(quests: &[Value], me: u64) {
-   // An empty list would forget every quest and announce them all next time.
    if quests.is_empty() {
       return;
    }

@@ -1,6 +1,3 @@
-//! Port of Vencord's CopyUserURLs by castdrian.
-//! https://github.com/Vendicated/Vencord/tree/main/src/plugins/copyUserURLs
-
 use std::cell::RefCell;
 
 use raven::plugin::{
@@ -68,7 +65,6 @@ impl Plugin for CopyUserUrls {
       };
       match add_menu_action(0, MenuTarget::User, &user) {
          Ok(action) => held.push(action),
-         // Phones refuse person menu rows; the message row covers them.
          Err(UiError::NotOnThisPlatform) => {},
          Err(err) => return Err(err.name().into()),
       }

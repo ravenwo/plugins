@@ -48,15 +48,12 @@ struct Options {
 #[derive(Clone, Copy, raven_sdk::Tag)]
 enum Hook {
    Created,
-   /// A clock colored by the delay.
    Icon,
-   /// The delay in seconds.
    Delay,
 }
 
 const DISCORD_EPOCH: u64 = 1_420_070_400_000;
 const DAY: u64 = 86_400_000;
-/// Messages whose delay is kept, the oldest dropped first.
 const KEPT: usize = 4096;
 const SLOW_MS: u64 = 5_000;
 const VERY_SLOW_MS: u64 = 30_000;
@@ -85,7 +82,6 @@ fn digits(text: &str) -> bool {
    text.len() >= 17 && text.len() <= 20 && text.chars().all(|c| c.is_ascii_digit())
 }
 
-/// How long `payload`'s message took to send, when over the threshold.
 fn delay(payload: &Payload) -> Option<(u64, u64)> {
    let options = Options::load();
    let message = payload.message()?;

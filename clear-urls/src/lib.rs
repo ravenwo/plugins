@@ -22,7 +22,6 @@ use raven::plugin::{
 };
 use raven_sdk::Event;
 
-/// Tracking parameters on every host. A trailing `*` matches any suffix.
 const EVERYWHERE: &[&str] = &[
    "utm_*",
    "ref_src",
@@ -50,8 +49,6 @@ const EVERYWHERE: &[&str] = &[
    "__s",
 ];
 
-/// X and TikTok with their embed mirrors (fix-embeds' presets among them), so
-/// links are cleaned whichever plugin's send hook runs first.
 const TWITTER: &[&str] = &[
    "twitter.com",
    "x.com",
@@ -64,8 +61,6 @@ const TWITTER: &[&str] = &[
 const TIKTOK: &[&str] = &["tiktok.com", "tnktok.com", "vxtiktok.com", "tfxktok.com"];
 const AMAZON: &[&str] = &["amazon.*"];
 
-/// Parameters that track only on some hosts. Elsewhere short names like `t`
-/// are often real, such as a YouTube start time.
 struct Site {
    domains: &'static [&'static str],
    params:  &'static [&'static str],
@@ -201,8 +196,6 @@ const SITES: &[Site] = &[
    },
 ];
 
-/// Whether `host` is one of `domains` or under one. `name.*` stands for
-/// `name` under any country domain, such as `amazon.co.jp`.
 fn on(host: &str, domains: &[&str]) -> bool {
    domains.iter().any(|domain| {
       let Some(name) = domain.strip_suffix(".*") else {
@@ -236,8 +229,6 @@ fn tracker(key: &str, host: &str) -> bool {
          .any(|site| site.params.iter().any(|pattern| matches(pattern, key)))
 }
 
-/// Whether `path` is a post on X or TikTok. Those take no query, so every
-/// parameter is a share tracker, including ones added after this list.
 fn post(host: &str, path: &str) -> bool {
    let id_after = |marker: &str| {
       path
@@ -248,7 +239,6 @@ fn post(host: &str, path: &str) -> bool {
       || (on(host, TIKTOK) && (id_after("/video/") || id_after("/photo/")))
 }
 
-/// `%XX` escapes decoded, or `None` for a malformed escape or bad UTF-8.
 fn percent_decoded(text: &str) -> Option<String> {
    let bytes = text.as_bytes();
    let mut out = Vec::with_capacity(bytes.len());
@@ -285,7 +275,6 @@ fn clean(url: &str) -> String {
       .unwrap_or_default()
       .to_ascii_lowercase();
    let host = host.trim_end_matches('.');
-   // Amazon puts a `ref=` segment last in product and search paths.
    let path = if on(host, AMAZON) {
       path.split_once("/ref=").map_or(path, |(kept, _)| kept)
    } else {
@@ -315,8 +304,6 @@ fn clean(url: &str) -> String {
    cleaned
 }
 
-/// Whether `text` has a query or an Amazon `ref=` segment to clean, so most
-/// messages skip [`clean_links`].
 fn may_track(text: &str) -> bool {
    text.contains('?') || text.contains("/ref=")
 }
@@ -325,8 +312,6 @@ const fn stops(byte: u8) -> bool {
    byte.is_ascii_whitespace() || matches!(byte, b'<' | b'>' | b'(' | b')' | b'`' | b'|')
 }
 
-/// The length of the link starting at `text`, which starts with a scheme,
-/// taking balanced parentheses like a Wikipedia URL.
 fn link_length(text: &str) -> usize {
    let bytes = text.as_bytes();
    let mut at = 0;
@@ -350,7 +335,6 @@ fn link_length(text: &str) -> usize {
    at
 }
 
-/// The punctuation after a link that belongs to the sentence.
 fn trailing(link: &str) -> usize {
    let mut rest = link;
    loop {
@@ -386,7 +370,6 @@ fn clean_links(text: &str) -> String {
    }
 }
 
-/// The handles that keep the plugin's hooks registered.
 struct Hooks {
    _rewrites: [Subscription; 2],
    _send:     SendHook,

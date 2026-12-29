@@ -72,7 +72,6 @@ use raven_sdk::{
 };
 
 const KEY: &str = "enabled";
-/// Subscription tags.
 const READY: u32 = 0;
 const USER_UPDATE: u32 = 1;
 
@@ -101,8 +100,6 @@ struct Options {
    show_button: bool,
 }
 
-// A filled glyph filling the chat bar's 20px box, or the same struck through
-// with a gap cut around the line, as Discord draws its off states.
 fn glyph(path: &str, struck: bool) -> String {
    let (open, line) = if struck {
       (
@@ -117,7 +114,6 @@ fn glyph(path: &str, struck: bool) -> String {
    )
 }
 
-// A large four-point sparkle with a small one at its upper right.
 const SPARKLE: &str = concat!(
    "M10 3c.6 4.2 2.3 5.9 6.5 6.5-4.2.6-5.9 2.3-6.5 6.5-.6-4.2-2.3-5.9-6.5-6.5C7.7 8.9 9.4 7.2 10 \
     3Z",
@@ -159,17 +155,13 @@ fn mount_button(on: bool) -> Result<(), String> {
    Ok(())
 }
 
-/// The composer button and the mount that keeps it drawn.
 struct Toggle {
    node:     Node,
    _mounted: Mounted,
 }
 
-/// How reactions become super ones on this host.
 enum Mode {
-   /// Discord sends them itself through the tweak, held while on.
    Native(Option<Held>),
-   /// Each add is dropped and sent again as a super one from `deferred`.
    Resend {
       _reactions: Interceptor,
       pending:    HashMap<u64, String>,
@@ -179,17 +171,12 @@ enum Mode {
 
 thread_local! {
    static ON: Cell<bool> = const { Cell::new(true) };
-   /// Whether the account has Nitro, which Discord requires for super
-   /// reactions, once `/users/@me` or READY said.
    static NITRO: Cell<Option<bool>> = const { Cell::new(None) };
    static BUTTON: RefCell<Option<Toggle>> = const { RefCell::new(None) };
    static MODE: RefCell<Option<Mode>> = const { RefCell::new(None) };
-   /// READY and USER_UPDATE, which carry the account's Nitro.
    static USER_EVENTS: RefCell<Vec<Subscription>> = const { RefCell::new(Vec::new()) };
 }
 
-/// Holds the tweak while on for a Nitro account. Without Nitro, Discord's
-/// pane refuses a super reaction and adds nothing.
 fn sync() {
    let wanted = ON.get() && NITRO.get() == Some(true);
    MODE.with_borrow_mut(|mode| {
@@ -230,16 +217,10 @@ fn learn_nitro(user: &Value) {
    }
 }
 
-/// Whether `user` is the account in front, or no account is known to tell
-/// yet, as on a first sign-in. Desktop delivers every signed-in account's
-/// READY and USER_UPDATE, and the one that changes the button is the front
-/// one's.
 fn in_front(user: &Value) -> bool {
    current_user().is_none_or(|front| user.get("id").and_then(|id| id.unsigned()) == Some(front))
 }
 
-/// The account in front as Phoenix keeps it in its cache, `premium_type`
-/// included, so learning Nitro asks Discord nothing.
 async fn stored_user() -> Option<Value> {
    let rows = sql("SELECT v FROM meta WHERE k = 'me'".to_owned(), Vec::new())
       .await
@@ -253,8 +234,6 @@ async fn stored_user() -> Option<Value> {
    Value::parse(&text)
 }
 
-/// Learns Nitro from the cache of the account in front, when it holds that
-/// account. A first sign-in has none yet, and READY tells instead.
 async fn refresh() {
    if let Some(user) = stored_user().await
       && in_front(&user)
@@ -263,8 +242,6 @@ async fn refresh() {
    }
 }
 
-/// Shows the composer button when asked for and the account has Nitro, so
-/// it never offers what Discord refuses.
 fn show_button(asked: bool) {
    let wanted = asked && NITRO.get() == Some(true);
    let shown = BUTTON.with_borrow(Option::is_some);
@@ -275,8 +252,6 @@ fn show_button(asked: bool) {
    }
 }
 
-/// Says once per account that it does nothing without Nitro: the first start
-/// without it, which is when the plugin is turned on.
 fn warn_once() {
    let key = format!("nitro_warned_{}", current_user().unwrap_or(0));
    if storage::get(&key).is_some() {
@@ -286,8 +261,6 @@ fn warn_once() {
    let _ = storage::set(&key, "true");
 }
 
-/// `path` with its query's `type` set to 1, which makes the reaction a super
-/// one.
 fn super_path(path: &str) -> String {
    let (bare, query) = path.split_once('?').unwrap_or((path, ""));
    let pairs = query
@@ -333,7 +306,6 @@ struct AlwaysSuper;
 impl Plugin for AlwaysSuper {
    async fn init() -> Result<(), String> {
       let options = Options::load();
-      // The chat bar button saves here and cannot change the setting.
       ON.set(storage::get(KEY).map_or(options.enabled, |saved| saved == "true"));
 
       let mode = match take(Tweak::SuperReactions.name()) {
@@ -367,7 +339,6 @@ impl Plugin for AlwaysSuper {
 
    async fn gateway_event(tag: u32, payload: &Payload) {
       let json = payload.json();
-      // READY carries the user beside the rest, USER_UPDATE is the user.
       let user = if tag == READY {
          json.get("user")
       } else {
@@ -381,13 +352,9 @@ impl Plugin for AlwaysSuper {
    }
 
    async fn account_switched(_user: u64) {
-      // The account before's Nitro says nothing about this one, so the
-      // button and the tweak wait for its own answer.
       NITRO.set(None);
       sync();
       show_button(Options::load().show_button);
-      // By now the cache Phoenix shows is the new account's. A later switch
-      // that overtook this one leaves `refresh` a user not in front.
       refresh().await;
    }
 

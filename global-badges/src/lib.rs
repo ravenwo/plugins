@@ -253,7 +253,6 @@ struct BadgesEntry {
    complex_icon_animated_url: Option<String>,
 }
 
-/// Builds the `badges` array, injected first, then whatever `data` already has.
 fn injected_badges(data: &mut Value, injected: Vec<String>) -> String {
    let mut items = injected;
    if let Some(existing) = data.get("badges") {

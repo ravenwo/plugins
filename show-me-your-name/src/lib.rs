@@ -102,8 +102,6 @@ struct Options {
 }
 
 impl Options {
-   /// 0xAARRGGBB, from Discord's own text colors, which read on dark and light
-   /// themes.
    fn argb(&self) -> u32 {
       const MUTED: u32 = 0xFF94_9BA4;
       match self.color {
@@ -132,7 +130,6 @@ enum Hook {
 
 struct Known {
    username: String,
-   /// A display name or a nickname differs from the username.
    differs:  bool,
 }
 
@@ -143,8 +140,6 @@ struct State {
    headers: Option<Decorator>,
    users:   HashMap<u64, Known>,
    loading: HashSet<u64>,
-   /// People with a server nickname anywhere, read once, since member keys are
-   /// `guild:user` and a lookup by user would scan the whole table.
    nicked:  Option<HashSet<u64>>,
    style:   Style,
    argb:    u32,
@@ -155,7 +150,6 @@ thread_local! {
    static STATE: RefCell<State> = RefCell::default();
 }
 
-/// Phoenix stores people a moment after it first draws them.
 const RETRIES_MS: [u32; 3] = [3000, 10_000, 30_000];
 const MAX_USERS: usize = 20_000;
 
@@ -174,7 +168,6 @@ impl State {
       if !enabled {
          *slot = None;
       } else if slot.is_none() {
-         // Below other decorators' 0, so the username sits right after the name.
          match decorate(place.into(), decoration.name(), -1) {
             Ok(decorator) => *slot = Some(decorator),
             Err(err) => {
@@ -188,8 +181,6 @@ impl State {
    }
 
    fn apply(&mut self, options: &Options) {
-      // Only Desktop Phoenix on Windows and Linux draws text in message
-      // headers.
       let headers = matches!(running_on(), Platform::Windows | Platform::Linux);
       self.show(Hook::MessageHeaders, headers && options.message_headers);
       self.show(Hook::MemberList, options.member_list);
@@ -199,7 +190,6 @@ impl State {
       self.invalidate(None);
    }
 
-   /// Looks `user` up again, since a new name or nickname changes what to show.
    fn forget(&mut self, user: u64) {
       if self.users.remove(&user).is_some() {
          self.invalidate(Some(user));
@@ -220,9 +210,6 @@ fn column(rows: &Rows, row: usize, name: &str) -> Option<String> {
    text(rows.rows.get(row)?.get(at)?)
 }
 
-/// `(username, global_name)` as the cache holds them. Right after the first
-/// login the store is not there yet, so a failed read counts as a user not
-/// stored yet.
 async fn cached(user: u64) -> Option<(String, Option<String>)> {
    let rows = sql(
       "SELECT json_extract(CAST(v AS TEXT), '$.username') AS username, \

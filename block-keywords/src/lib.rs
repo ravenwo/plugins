@@ -96,7 +96,6 @@ impl Matcher {
       } else {
          PatternFlags::IGNORE_CASE
       };
-      // Unicode mode is required for \p{L} and \p{N} in literal token boundaries.
       let flags = if use_regex {
          case_flags
       } else {
@@ -167,7 +166,6 @@ impl State {
       let use_regex = self.options.use_regex;
       let case_sensitive = self.options.case_sensitive;
       let notify_invalid_regex = self.options.notify_invalid_regex;
-      // Regex mode splits only on newlines so quantifiers like `{2,4}` stay intact.
       let entries: Vec<&str> = if use_regex {
          self
             .options
@@ -222,7 +220,6 @@ impl State {
    }
 
    fn should_block(&mut self, message: &Value) -> bool {
-      // Pass messages through until identity is known so own messages are never hidden.
       let Some(self_id) = self.resolve_self_id() else {
          return false;
       };
@@ -236,7 +233,6 @@ impl State {
             return false;
          },
          None => {
-            // Embed-only MESSAGE_UPDATE frames omit `author`.
             if msg_id.is_some_and(|id| self.own_messages.contains(&id)) {
                return false;
             }
@@ -469,7 +465,6 @@ impl Plugin for BlockKeywords {
          intercept(Hook::MessageCreate.into(), Event::MessageCreate.name(), all)?,
          intercept(Hook::MessageUpdate.into(), Event::MessageUpdate.name(), all)?,
       ];
-      // READY is absent from the mobile 356207 registry; treat it as best-effort.
       subscriptions.extend(subscribe(Hook::Ready.into(), Event::Ready.name(), all).ok());
 
       let response_interceptor = intercept_responses(Hook::MessagesGet.into(), &Route {

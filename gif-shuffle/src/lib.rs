@@ -38,7 +38,6 @@ thread_local! {
    static BUTTON: RefCell<Option<(Node, Mounted)>> = const { RefCell::new(None) };
 }
 
-/// `text` as a JSON string.
 fn quoted(text: &str) -> String {
    let mut out = String::with_capacity(text.len() + 2);
    out.push('"');
@@ -69,7 +68,6 @@ async fn shuffle(channel: u64) -> Result<(), String> {
       toast("No favorite GIFs yet");
       return Ok(());
    }
-   // Presses are seconds apart, so the clock picks as well as a generator.
    let pick = usize::try_from(now() % gifs.len() as u64).unwrap_or_default();
    let response = send(Write {
       method: WriteMethod::Post,
@@ -91,7 +89,6 @@ struct GifShuffle;
    description: "Adds a button to the GIF picker that sends a random favorite GIF",
    version: "0.1.0",
    author: "amaanq",
-   // The first loader with the WIT function this calls.
    min_raven: "2026.12.11.0121",
 )]
 impl Plugin for GifShuffle {

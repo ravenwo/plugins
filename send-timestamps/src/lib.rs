@@ -19,7 +19,6 @@ thread_local! {
    static SEND: RefCell<Option<SendHook>> = const { RefCell::new(None) };
 }
 
-/// Minutes past local midnight for `13:37`, `1:37pm` or `1:37 PM`.
 fn minutes(time: &str) -> Option<u64> {
    let lower = time.to_ascii_lowercase();
    let (clock, meridiem) = match lower.strip_suffix("am").or_else(|| lower.strip_suffix("pm")) {
@@ -41,9 +40,6 @@ fn minutes(time: &str) -> Option<u64> {
    (minute < 60).then_some(hour * 60 + minute)
 }
 
-/// Milliseconds since the epoch of the next local `minutes` past midnight,
-/// today or tomorrow, read through the offset at that time so a daylight
-/// saving change in between is counted.
 fn next(minutes: u64) -> Option<u64> {
    let utc = |local: u64| {
       let guess = local.checked_add_signed(-i64::from(local_offset(local)?) * 1000)?;
@@ -56,7 +52,6 @@ fn next(minutes: u64) -> Option<u64> {
    if at > now { Some(at) } else { utc(today + DAY_MS) }
 }
 
-/// `text` with every `` `13:37` `` span as a Discord timestamp.
 fn stamp(text: &str) -> Option<String> {
    let mut out = String::with_capacity(text.len());
    let mut rest = text;

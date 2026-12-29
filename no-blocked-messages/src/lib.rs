@@ -108,7 +108,6 @@ impl State {
          || (Options::load().apply_to_ignored && self.ignored.iter().any(|id| id == user_id))
    }
 
-   /// Every user whose messages are hidden now.
    fn hidden(&self) -> Vec<String> {
       let mut ids = self.blocked.clone();
       if Options::load().apply_to_ignored {
@@ -253,9 +252,6 @@ fn query_value(query: &[(String, String)], key: &str) -> Option<String> {
       .map(|(_, value)| value.clone())
 }
 
-/// Relationships as Phoenix stores them. Ignoring someone who is not a friend
-/// leaves a type 0 entry that READY carries but `/users/@me/relationships`
-/// leaves out, so the API alone never sees most ignored users.
 async fn stored_relationships() -> Vec<Value> {
    let rows = match sql(
       "SELECT CAST(v AS TEXT) FROM relationships".to_owned(),
@@ -285,7 +281,6 @@ async fn stored_relationships() -> Vec<Value> {
       .collect()
 }
 
-/// Replaces the state with `fetched` plus the stored relationships it lacks.
 async fn replace_relationships(fetched: Vec<Value>) {
    let mut list = fetched;
    for rel in stored_relationships().await {
@@ -318,7 +313,6 @@ async fn load_relationships() -> Result<(), String> {
          Ok(())
       },
       Err(err) => {
-         // Phoenix's store still knows them before the session is up.
          let stored = stored_relationships().await;
          if !stored.is_empty() {
             STATE.with_borrow_mut(|state| {
@@ -332,9 +326,6 @@ async fn load_relationships() -> Result<(), String> {
    }
 }
 
-/// Drops what Phoenix already holds from `users`, which the hooks never saw:
-/// messages cached or drawn before the user was blocked or ignored, or before
-/// the plugin started. Phoenix keeps each message under `<channel>:<message>`.
 async fn purge(users: Vec<String>) {
    if users.is_empty() {
       return;

@@ -86,8 +86,6 @@ impl Rng {
          if existing != 0 {
             return existing;
          }
-         // Mix the initial clock value with SplitMix64 so the first output is
-         // well-distributed.
          let mut z = now().wrapping_add(0x9E37_79B9_7F4A_7C15);
          z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
          z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
@@ -139,7 +137,6 @@ fn random_chars(len: usize, rng: &mut Rng) -> String {
    out
 }
 
-// Discord keeps ASCII alphanumerics, `-` and `_` verbatim in cloud upload keys.
 fn sanitize_part(raw: &str) -> String {
    raw.chars()
       .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'))
@@ -147,7 +144,6 @@ fn sanitize_part(raw: &str) -> String {
       .collect()
 }
 
-/// The `.ext` or `.tar.ext` ending of `filename`, at most 16 alphanumerics.
 fn extension(filename: &str) -> Option<&str> {
    let dot = filename.rfind('.')?;
    let tail = &filename[dot + 1..];

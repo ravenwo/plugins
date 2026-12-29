@@ -77,9 +77,7 @@ struct Author {
 #[derive(Default)]
 struct State {
    authors: HashMap<u64, Author>,
-   /// When each `(guild, user)` timeout ends, in Unix ms.
    ends:    HashMap<(u64, u64), u64>,
-   /// Messages whose cache rows were read already.
    read:    HashSet<u64>,
 }
 
@@ -89,7 +87,6 @@ thread_local! {
    static SUBSCRIPTIONS: RefCell<Vec<Subscription>> = const { RefCell::new(Vec::new()) };
 }
 
-/// `2026-11-30T10:00:00.000000+00:00` as Unix ms. Discord sends UTC.
 fn unix_ms(stamp: &str) -> Option<u64> {
    let number = |range: std::ops::Range<usize>| stamp.get(range)?.parse::<u64>().ok();
    let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
@@ -164,8 +161,6 @@ async fn first_text(query: &str, key: String) -> Option<String> {
    }
 }
 
-/// Reads message `id` and its author's member row from the client's cache.
-/// Member keys are `guild:user`, both zero-padded to 20 digits.
 async fn read_cache(id: u64) {
    if !STATE.with_borrow(|state| state.authors.contains_key(&id)) {
       let query = "SELECT CAST(v AS TEXT) FROM messages WHERE k LIKE ? LIMIT 1";

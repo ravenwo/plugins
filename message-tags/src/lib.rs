@@ -52,11 +52,9 @@ use raven::plugin::{
    },
 };
 
-/// The command that manages the others, named as in the original.
 const MANAGE: &str = "tags";
 const STORED: &str = "commands";
 const LONGEST_NAME: usize = 32;
-/// How much of each text `list` shows.
 const LISTED_CHARS: usize = 72;
 const SENDS: &str = "Sends your saved text";
 
@@ -65,9 +63,6 @@ enum Hook {
    Manage,
 }
 
-/// Saved commands and pages take tags from here up, one each and never reused
-/// while the plugin runs, since `commands-handler.run` names a command only by
-/// its tag.
 fn next_tag() -> Option<u32> {
    thread_local! { static NEXT: Cell<u32> = const { Cell::new(16) }; }
    NEXT.with(|next| {
@@ -77,8 +72,6 @@ fn next_tag() -> Option<u32> {
    })
 }
 
-/// A saved command's name: lowercase letters, digits, `-` and `_`, and not
-/// [`MANAGE`].
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct Name(String);
 
@@ -103,29 +96,22 @@ impl Name {
    }
 }
 
-/// Every saved command's text, by name.
 #[derive(Clone, Default)]
 struct Snippets(BTreeMap<Name, String>);
 
 impl Snippets {
-   /// None unless `raw` reads whole as names and texts, so a partial read never
-   /// gets saved over the rest.
    fn decode(raw: &str) -> Option<Self> {
       let object = Value::parse(raw)?;
       if object.kind() != Kind::Object {
          return None;
       }
-      let mut length = 2; // The braces.
+      let mut length = 2;
       let mut snippets = BTreeMap::new();
       for (key, value) in object.entries() {
          let name = Name::parse(&key).ok().filter(|name| name.0 == key)?;
-         // Valid names need no escaping, so each key is its length plus quotes
-         // and a colon.
          length += usize::from(!snippets.is_empty()) + key.len() + 3 + value.to_text().len();
          snippets.insert(name, value.text()?);
       }
-      // entries() creates one host resource per key and can return a partial
-      // list.
       (length == object.to_text().len()).then_some(Self(snippets))
    }
 
@@ -139,21 +125,16 @@ impl Snippets {
    }
 }
 
-/// A saved command's slash command, unregistered when dropped.
 struct Registered {
    tag:      u32,
    _command: Command,
 }
 
-/// Registered commands are kept to the saved ones by [`add`] and [`remove`]
-/// alone. A saved one is missing from `registered` only when its name was
-/// taken at start.
 #[derive(Default)]
 struct State {
    snippets:   Snippets,
    registered: HashMap<Name, Registered>,
    _manage:    Option<Command>,
-   /// The open page and its root's tag.
    page:       Option<(u32, Mounted)>,
 }
 
@@ -175,8 +156,6 @@ fn enlist(name: &Name) -> Result<Registered, String> {
    })
 }
 
-/// Saves `text` as `name`'s and registers `/name` when it is not yet, giving
-/// back the text it replaced.
 fn add(name: Name, text: String) -> Result<Option<String>, String> {
    let fresh = if STATE.with_borrow(|state| state.registered.contains_key(&name)) {
       None
@@ -218,7 +197,6 @@ fn missing(name: &Name) -> String {
 }
 
 fn create(name: Name, message: &str) -> String {
-   // As in the original, a typed \n starts a new line.
    let text = message.replace("\\n", "\n");
    if text.trim().is_empty() {
       return "Give the command some text to send".to_owned();
@@ -231,7 +209,6 @@ fn create(name: Name, message: &str) -> String {
    }
 }
 
-/// The start of `text` on one line.
 fn start(text: &str) -> String {
    let line = text.replace(['\n', '\r'], " ");
    match line.char_indices().nth(LISTED_CHARS) {
@@ -284,8 +261,6 @@ fn text_node(value: &str, style: TextStyle) -> Option<Node> {
    .ok()
 }
 
-/// A page of `rows`, each a label over its text, since a toast is gone before
-/// a list or a long text can be read.
 fn show(title: &str, rows: &[(String, String)]) -> Option<Outcome> {
    let tag = next_tag()?;
    let root = Node::create(
@@ -360,8 +335,6 @@ fn text_of<'a>(invocation: &'a Invocation, option: &str) -> Option<&'a str> {
    })
 }
 
-/// Lets the user pick a tag and types its text in the message box, where it
-/// can still be changed before sending.
 async fn pick() {
    let tags: Vec<(String, String)> = STATE.with_borrow(|state| {
       state
@@ -399,8 +372,6 @@ async fn pick() {
    }
 }
 
-/// The shortcut that lists the tags and types the one picked, which the user
-/// can change on the plugin's page. Desktop only.
 const PICK: &str = "pick";
 
 fn define_pick_shortcut() {
@@ -504,8 +475,6 @@ impl Plugin for MessageTags {
       Outcome::Reply(reply)
    }
 
-   /// Saved names for `delete` and `preview`, those starting with what was
-   /// typed first.
    async fn option_suggestions(
       _tag: u32,
       _invocation: Invocation,

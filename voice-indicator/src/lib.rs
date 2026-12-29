@@ -85,7 +85,6 @@ const SVGS: [&str; 3] = [
    r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3 -3 30 30"><path d="M12 1c-4.97 0-9 4.03-9 9v7c0 1.66 1.34 3 3 3h3v-8H5v-2c0-3.87 3.13-7 7-7s7 3.13 7 7v2h-4v8h3c1.66 0 3-1.34 3-3v-7c0-4.97-4.03-9-9-9z M3.2 4.6 19.4 20.8 20.8 19.4 4.6 3.2z"/></svg>"#,
 ];
 
-/// Phones draw no SVG, so they show these.
 static PNGS: LazyLock<[String; 3]> = LazyLock::new(|| {
    [
       data_uri(include_bytes!("asset/speaker.png")),
@@ -147,8 +146,6 @@ impl State {
       }
    }
 
-   /// Reads voice states wherever a payload carries them: a bare state, a
-   /// `voice_states` list, a list of either, or a `guilds` list of those.
    fn read(&mut self, json: &Value, guild: Option<u64>) {
       match json.kind() {
          Kind::Array => {
@@ -201,7 +198,6 @@ fn items(json: &Value, key: &str) -> Vec<Value> {
    json.get(key).map(|list| list.items()).unwrap_or_default()
 }
 
-/// The call a voice state reports, none once it leaves its channel.
 fn call(state: &Value, guild: Option<u64>) -> Option<Call> {
    let flag = |key: &str| {
       state
@@ -243,8 +239,6 @@ impl Plugin for VoiceIndicator {
          Event::VoiceStateUpdate.name(),
          all,
       )?];
-      // The rest only add starting points and cleanup, and some builds lack
-      // them.
       for (hook, event) in [
          (Hook::Supplemental, Event::ReadySupplemental.name()),
          (Hook::Guild, Event::GuildCreate.name()),
@@ -274,13 +268,10 @@ impl Plugin for VoiceIndicator {
          match tag {
             Hook::Voice | Hook::Guild | Hook::Batch | Hook::CallCreate => state.read(&json, None),
             Hook::Supplemental => {
-               // Every server's calls as of login, so it replaces what a
-               // reconnect missed.
                state.end(|call| call.guild.is_some());
                state.read(&json, None);
             },
             Hook::Passive => {
-               // Voice changes in servers that are not open, as deltas.
                let Some(guild) = id(&json, "guild_id") else {
                   return;
                };
@@ -300,7 +291,6 @@ impl Plugin for VoiceIndicator {
                   }
                }
             },
-            // An outage marks a guild or call unavailable while it goes on.
             Hook::GuildLeave if !unavailable(&json) => {
                if let Some(guild) = id(&json, "id") {
                   state.end(|call| call.guild == Some(guild));
@@ -318,7 +308,6 @@ impl Plugin for VoiceIndicator {
 
    fn render(_tag: Hook, id: u64) -> Option<Rendered> {
       let call = STATE.with_borrow(|state| state.calls.get(&id).copied())?;
-      // Discord shows deafened over muted.
       let (look, color, text) = if call.deafened {
          (Look::Deafened, RED, "\u{1F507}")
       } else if call.muted {

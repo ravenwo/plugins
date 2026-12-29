@@ -47,7 +47,6 @@ enum Hook {
    Page,
 }
 
-/// Where someone is streaming. A DM call has no server.
 #[derive(Clone, Copy)]
 struct Stream {
    guild:   Option<u64>,
@@ -76,8 +75,6 @@ thread_local! {
 }
 
 impl State {
-   /// Reads voice states wherever a payload carries them: a bare state, a
-   /// `voice_states` list, a list of either, or a `guilds` list of those.
    fn read(&mut self, json: &Value, guild: Option<u64>) {
       match json.kind() {
          Kind::Array => {
@@ -118,8 +115,6 @@ fn id(json: &Value, key: &str) -> Option<u64> {
    json.get(key)?.unsigned()
 }
 
-/// Asks Discord for the frame it keeps of a stream, which is what its own
-/// stream tiles show, and opens it in a page sized for it.
 async fn show(user: u64) {
    let Some(stream) = STATE.with_borrow(|state| state.streams.get(&user).copied()) else {
       return;

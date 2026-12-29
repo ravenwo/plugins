@@ -42,9 +42,7 @@ struct Options {
    words:  String,
 }
 
-/// A message takes 20 different reactions.
 const MAX_REACTIONS: usize = 20;
-/// Discord takes about four reactions a second in a channel.
 const GAP_MS: u32 = 400;
 
 #[derive(Clone)]
@@ -76,9 +74,7 @@ impl Series {
 #[derive(Default)]
 struct Held {
    action:  Option<Action>,
-   /// What the menu row lists, in order.
    entries: Vec<Series>,
-   /// Messages being reacted to, so a second press waits for the first.
    busy:    HashSet<u64>,
 }
 
@@ -88,8 +84,6 @@ thread_local! {
 
 const ZWJ: char = '\u{200d}';
 
-/// Variation selectors, keycaps, skin tones and tag characters join the emoji
-/// before them.
 const fn joins(char: char) -> bool {
    matches!(char, '\u{fe0e}' | '\u{fe0f}' | '\u{20e3}' | '\u{1f3fb}'..='\u{1f3ff}' | '\u{e0020}'..='\u{e007f}')
 }
@@ -98,7 +92,6 @@ const fn flag(char: char) -> bool {
    matches!(char, '\u{1f1e6}'..='\u{1f1ff}')
 }
 
-/// The emoji opening `text`, with its joiners, skin tones and flag pair.
 fn cluster(text: &str) -> &str {
    let mut chars = text.char_indices();
    let Some((_, first)) = chars.next() else {
@@ -125,8 +118,6 @@ fn emoji_name(text: &str) -> usize {
       .unwrap_or(text.len())
 }
 
-/// `<:name:id>` or `<a:name:id>` opening `text` as the reaction route takes
-/// it, and its length.
 fn custom(text: &str) -> Option<(String, usize)> {
    let inner = text.strip_prefix('<')?;
    let rest = inner
@@ -142,7 +133,6 @@ fn custom(text: &str) -> Option<(String, usize)> {
    Some((format!("{name}:{id}"), length))
 }
 
-/// The distinct emojis in `text`, as the reaction route takes them.
 fn emojis(text: &str) -> Vec<String> {
    let mut keys = Vec::new();
    let mut rest = text.trim();
@@ -159,7 +149,6 @@ fn emojis(text: &str) -> Vec<String> {
    keys
 }
 
-/// A leading `!` asks for super reactions.
 fn super_of(text: &str) -> (bool, &str) {
    text
       .strip_prefix('!')
@@ -187,8 +176,6 @@ fn series_list(options: &Options) -> Vec<Series> {
       .collect()
 }
 
-/// Look-alikes for when a word repeats a letter, since a message takes each
-/// emoji once.
 const LOOKALIKES: &[(char, &[&str])] = &[
    ('A', &["🅰\u{fe0f}"]),
    ('B', &["🅱\u{fe0f}"]),
@@ -232,8 +219,6 @@ fn letters(char: char) -> Vec<String> {
    own.into_iter().chain(lookalikes).collect()
 }
 
-/// `word` in letter emojis, or `None` when a letter has none left. Spaces keep
-/// regional indicators from pairing into flags.
 fn spell(word: &str, burst: bool) -> Option<Series> {
    let word = word.to_uppercase();
    let mut used: Vec<String> = Vec::new();
@@ -265,7 +250,6 @@ fn encode(text: &str) -> String {
       .collect()
 }
 
-/// Adds one reaction, waiting out one rate limit.
 async fn put(path: String) -> Result<(), String> {
    let write = || {
       Write {
@@ -328,7 +312,6 @@ async fn react(message: &Message, series: &Series) -> Result<(), String> {
    result
 }
 
-/// Replaces the menu row with one listing the settings' series and words.
 fn refresh(options: &Options) {
    let entries: Vec<Series> = series_list(options)
       .into_iter()
@@ -357,8 +340,6 @@ fn refresh(options: &Options) {
    });
 }
 
-/// The row's entry `child`, or one picked from a list on phones, which show no
-/// submenus.
 async fn entry(child: Option<u32>) -> Option<Series> {
    let child = match child {
       Some(child) => child,

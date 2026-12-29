@@ -78,7 +78,6 @@ impl CrowdTitle {
 
 #[derive(raven_sdk::FromJson)]
 struct CrowdThumbnail {
-   /// Seconds into the video, fractional.
    timestamp: Option<f64>,
    original:  bool,
    votes:     i64,

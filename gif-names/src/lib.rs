@@ -72,17 +72,12 @@ use raven::plugin::{
 #[derive(Clone, raven_sdk::ToJson)]
 struct Gif {
    name:    String,
-   /// What a message sends, like a Tenor page or a GIF attachment's link.
    url:     String,
-   /// A still or animated picture of it on Discord's media proxy, for the
-   /// library.
    preview: String,
-   /// 0 when unknown.
    width:   u32,
    height:  u32,
 }
 
-/// Where the library lives in the plugin's storage.
 const STORED: &str = "gifs";
 const LONGEST_NAME: usize = 32;
 
@@ -96,8 +91,6 @@ enum Hook {
 
 const SEND_KEY: &str = "replace";
 const OPEN_KEY: &str = "library";
-/// Tags are never reused during a plugin session, including after filtering or
-/// deletion.
 fn tags(count: u32) -> Option<u32> {
    thread_local! { static NEXT: Cell<u32> = const { Cell::new(16) }; }
    NEXT.with(|next| {
@@ -119,11 +112,9 @@ impl RowAction {
    const ALL: [Self; 4] = [Self::Insert, Self::Copy, Self::Rename, Self::Delete];
 }
 
-/// The page naming one GIF.
 struct Naming {
    _mounted:      Mounted,
    gif:           Gif,
-   /// The name it had, when renaming.
    renaming:      Option<String>,
    draft:         String,
    hint:          Node,
@@ -131,13 +122,11 @@ struct Naming {
    tag:           u32,
 }
 
-/// The library page, with its list redrawn as the search changes.
 struct Library {
    _mounted:  Mounted,
    root:      Node,
    list:      Node,
    search:    String,
-   /// The GIFs the list shows, in row order.
    shown:     Vec<String>,
    first_row: u32,
    tag:       u32,
@@ -169,14 +158,13 @@ thread_local! {
    static SAVED: RefCell<Saved> = RefCell::new(Saved::default());
 }
 
-/// A newer schema or a partial decode makes the whole library read-only.
 fn decode(raw: &str) -> Option<Vec<Gif>> {
    let array = Value::parse(raw)?;
    if array.kind() != JsonKind::Array {
       return None;
    }
    let expected = array.to_text().len();
-   let mut length = 2; // The array brackets.
+   let mut length = 2;
    let mut gifs = Vec::new();
    for row in array.items() {
       length += usize::from(!gifs.is_empty()) + row.to_text().len();
@@ -204,7 +192,6 @@ fn decode(raw: &str) -> Option<Vec<Gif>> {
       gifs.push(gif);
    }
    gifs.sort_unstable_by(|a, b| a.name.cmp(&b.name));
-   // items() creates one host resource per row and can return a partial list.
    (length == expected && gifs.windows(2).all(|pair| pair[0].name != pair[1].name)).then_some(gifs)
 }
 
@@ -224,7 +211,6 @@ fn store(mut gifs: Vec<Gif>) -> Result<(), String> {
    Ok(())
 }
 
-/// Offers every name in the message box's `:` autocomplete, on Desktop.
 fn offer(gifs: &[Gif]) {
    let rows: Vec<Completion> = gifs
       .iter()
@@ -254,7 +240,6 @@ fn lookup<'a>(gifs: &'a [Gif], name: &str) -> Option<&'a Gif> {
       .map(|at| &gifs[at])
 }
 
-/// The name as saved, or why it can't be one.
 fn clean(name: &str) -> Result<String, String> {
    let name = name.trim().trim_matches(':').to_lowercase();
    if name.is_empty() {
@@ -272,7 +257,6 @@ fn clean(name: &str) -> Result<String, String> {
    Ok(name)
 }
 
-/// A name from the GIF's link, like `jolly-santa` from a Tenor page.
 fn suggest(url: &str) -> String {
    let last = url
       .split(['?', '#'])
@@ -349,7 +333,6 @@ fn gif_of(message: &Message) -> Option<Gif> {
    Some(media_gif(url.to_owned(), Some(url.to_owned()), None))
 }
 
-/// The typed media accessors don't expose dimensions.
 fn media_gif(url: String, preview: Option<String>, media: Option<&Value>) -> Gif {
    let side = |key| {
       media
@@ -404,8 +387,6 @@ fn button(tag: u32, label: &str, icon: &str, style: ButtonStyle) -> Option<Node>
    )
 }
 
-/// `gif`'s preview fit inside `width` by `height`, keeping its shape when it is
-/// known.
 fn picture(gif: &Gif, width: u32, height: u32) -> Option<Node> {
    if gif.preview.is_empty() {
       return None;
@@ -453,7 +434,6 @@ fn usage(name: &str) -> String {
    }
 }
 
-/// Opens the page that names `gif`, or renames it when it has a name.
 fn open_naming(gif: Gif, renaming: Option<String>, return_search: Option<String>) -> Option<()> {
    let tag = tags(3)?;
    let root = node(tag, &Component::Column(stack(Space::Md, Align::Stretch)))?;
@@ -624,7 +604,6 @@ fn open_library(filter: &str) -> Option<()> {
    Some(())
 }
 
-/// Draws the library's list again, if it is open.
 fn redraw_library() {
    HELD.with_borrow_mut(|held| {
       let Some(library) = held.library.as_mut() else {
@@ -684,8 +663,6 @@ fn row_pressed(tag: u32) {
    }
 }
 
-/// `text` with each `:name:` of a saved GIF replaced by its link. Custom emojis
-/// like `<:name:id>` stay.
 fn replace_names(text: &str, gifs: &[Gif]) -> String {
    let mut out = String::with_capacity(text.len());
    let mut rest = text;
@@ -734,8 +711,6 @@ fn replacing() -> bool {
    )
 }
 
-/// Opens the naming page for `gif`, or the renaming page when it already has a
-/// name.
 fn name_or_rename(gif: Gif) {
    let saved = SAVED.with_borrow(|s| s.gifs.iter().find(|saved| saved.url == gif.url).cloned());
    if open_naming(
@@ -751,8 +726,6 @@ fn name_or_rename(gif: Gif) {
 
 struct GifNames;
 
-// Replacing a name may introduce a Tenor or other off-Discord URL into outgoing
-// text.
 #[raven_sdk::plugin(
    grants: [messages, http],
    description: "Names your GIFs so :name: in a message sends them, with a library of every name",
@@ -934,7 +907,6 @@ impl Plugin for GifNames {
       }
    }
 
-   /// Saved names for `/namedgif`, those starting with what was typed first.
    async fn suggestions(
       _tag: u32,
       _parameter: String,

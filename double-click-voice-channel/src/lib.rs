@@ -33,7 +33,6 @@ struct Options {
 
 thread_local! {
    static HOOK: RefCell<Option<Mounted>> = const { RefCell::new(None) };
-   /// The channel last clicked once, and when.
    static LAST_CLICK: Cell<Option<(u64, u64)>> = const { Cell::new(None) };
 }
 
@@ -46,7 +45,6 @@ struct DoubleClickVoiceChannel;
    description: "Requires double-clicking a voice channel to join it instead of a single click",
    version: "0.1.0",
    author: "BitokuSH",
-   // The first loader with the WIT function this calls.
    min_raven: "2026.12.11.1614",
 )]
 impl Plugin for DoubleClickVoiceChannel {
@@ -65,7 +63,6 @@ impl Plugin for DoubleClickVoiceChannel {
       let options = Options::load();
       let window = options.window_ms.clamp(1.0, 5_000.0) as u64;
       let now = host::now();
-      // `host::now` is wall-clock time, so a clock set back never counts as a double click.
       let double = LAST_CLICK.take().is_some_and(|(last, at)| {
          last == channel && now.checked_sub(at).is_some_and(|elapsed| elapsed <= window)
       });

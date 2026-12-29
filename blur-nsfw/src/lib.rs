@@ -330,7 +330,6 @@ fn cache_ids(rows: &raven::plugin::stores::Rows) -> Vec<u64> {
          raven::plugin::stores::Cell::Integer(id) => Some(id.to_string()),
          _ => None,
       };
-      // Store keys are `guild:channel`, each id zero-padded to 20 digits.
       if let Some(text) = text
          && let Some(channel) = text.rsplit(':').next()
          && let Ok(id) = channel.parse::<u64>()
@@ -369,8 +368,6 @@ impl Plugin for BlurNsfw {
          subscribe(Hook::ChannelCreate.into(), Event::ChannelCreate.name(), all)?,
          subscribe(Hook::ChannelUpdate.into(), Event::ChannelUpdate.name(), all)?,
       ];
-      // Mobile Phoenix never passes READY through the gateway, and the
-      // channel cache read below covers it there.
       hooks.extend(subscribe(Hook::Ready.into(), Event::Ready.name(), all).ok());
       HOOKS.set(hooks);
 
@@ -399,8 +396,6 @@ impl Plugin for BlurNsfw {
 
       RESPONSES.set(responses);
 
-      // The channel cache is read once at startup; the hooks read the set
-      // synchronously.
       match sql(
          "SELECT k FROM channels WHERE json_extract(CAST(v AS TEXT), '$.nsfw') = 1".to_owned(),
          Vec::new(),

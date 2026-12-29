@@ -1,6 +1,3 @@
-//! Port of Vencord's QuickMention by kemo.
-//! https://github.com/Vendicated/Vencord/tree/main/src/plugins/quickMention
-
 use std::cell::RefCell;
 
 use raven::plugin::{

@@ -61,9 +61,6 @@ struct Options {
    show_button: bool,
 }
 
-// A filled glyph filling the chat bar's 20px box, a little past Mana's 16px
-// since an outline reads lighter, or the same struck through with a gap cut
-// around the line, as Discord draws its off states.
 fn glyph(path: &str, struck: bool) -> String {
    let (open, line) = if struck {
       (
@@ -78,7 +75,6 @@ fn glyph(path: &str, struck: bool) -> String {
    )
 }
 
-// Five keys, four keys offset under them, then the space bar.
 const KEYBOARD: &str = concat!(
    "M3.5 4.5h17a2.5 2.5 0 0 1 2.5 2.5v10a2.5 2.5 0 0 1-2.5 2.5h-17A2.5 2.5 0 0 1 1 17V7a2.5 2.5 ",
    "0 0 1 2.5-2.5Z",
@@ -87,8 +83,6 @@ const KEYBOARD: &str = concat!(
    "M7 14.5h10v2H7Z",
 );
 
-/// The composer button while it is drawn. Struck through while typing is
-/// hidden, the way others see it.
 fn look(on: bool) -> Component {
    let label = if on {
       "Silent typing (on)"
@@ -123,7 +117,6 @@ fn mount_button(on: bool) -> Result<(), String> {
    Ok(())
 }
 
-/// The composer button and the mount that keeps it drawn.
 struct Toggle {
    node:     Node,
    _mounted: Mounted,
@@ -159,7 +152,6 @@ struct SilentTyping;
 impl Plugin for SilentTyping {
    async fn init() -> Result<(), String> {
       let options = Options::load();
-      // The chat bar button saves here and cannot change the setting.
       let on = storage::get(KEY).map_or(options.enabled, |saved| saved == "true");
       ON.set(on);
 

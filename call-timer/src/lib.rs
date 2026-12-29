@@ -25,12 +25,8 @@ struct State {
    hooks:   Vec<Subscription>,
    panel:   Option<UserPanel>,
    me:      Option<u64>,
-   /// READY's voice session. A voice state for another session is another
-   /// device's call.
    session: Option<String>,
    channel: Option<u64>,
-   /// When the current call started, 0 outside one. A tick loop stops once it
-   /// no longer matches.
    started: u64,
 }
 
@@ -38,7 +34,6 @@ thread_local! {
    static STATE: RefCell<State> = RefCell::default();
 }
 
-/// `M:SS`, or `H:MM:SS` past an hour.
 fn format(ms: u64) -> String {
    let seconds = ms / 1000;
    let minutes = seconds / 60;
@@ -59,9 +54,7 @@ fn drawn(since: u64) -> Panel {
    }
 }
 
-/// Moves to `channel`, and returns when the call started if a new one did.
 fn follow(state: &mut State, channel: Option<u64>, session: Option<String>) -> Option<u64> {
-   // You have one voice state, so a call another device took ends this one.
    let channel = if session.is_some() && session != state.session {
       None
    } else {

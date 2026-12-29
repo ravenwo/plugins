@@ -12,8 +12,6 @@ use raven::plugin::{
 };
 use raven_sdk::Tweak;
 
-// Like Vencord's AlwaysExpandRoles. A profile popout draws its roles collapsed under a
-// "View All Roles" toggle, and the tweak draws every role with no toggle.
 
 thread_local! {
    static HELD: RefCell<Option<Held>> = const { RefCell::new(None) };

@@ -29,8 +29,6 @@ struct Options {
    rules: String,
 }
 
-/// One `find=>replace` line. A literal find becomes an escaped global regex, so
-/// `$&` works in both forms.
 struct Rule {
    pattern: Pattern,
    replace: String,
@@ -85,8 +83,6 @@ fn escape(text: &str) -> String {
    out
 }
 
-/// Every line with a `=>`, compiled. Broken rules stay out, and their count is
-/// returned.
 struct Rules(Vec<Rule>);
 
 impl Rules {

@@ -1,13 +1,3 @@
-//! Windows helper library for the `now-playing-rpc` Raven plugin.
-//!
-//! The host calls `now_playing` and this library asks Windows' Global System
-//! Media Transport Controls (what Spotify, browsers, VLC and the rest report)
-//! what is playing, then replies with one JSON object (or `{}` when nothing
-//! is playing).
-//!
-//! Exports: `raven_native_init(*const Api) -> i32` and `now_playing(arg, len,
-//! reply, slot)`, the exports of `crates/raven-runtime/src/native.rs`.
-
 use std::{
    cell::Cell,
    ffi::c_void,
@@ -29,14 +19,10 @@ use windows_future::{
    IAsyncOperation,
 };
 
-/// `reply(slot, bytes, len)` copies the bytes back to the host.
 type Reply = unsafe extern "C" fn(slot: *mut c_void, bytes: *const u8, len: usize);
 
 const COINIT_MULTITHREADED: u32 = 0;
-/// `CoInitializeEx` returns this when the thread is already initialized with
-/// another apartment model. WinRT still works from such a thread.
 const RPC_E_CHANGED_MODE: i32 = 0x8001_0106_u32 as i32;
-/// 100-nanosecond ticks between 1601-01-01 and 1970-01-01.
 const EPOCH_TICKS: i64 = 116_444_736_000_000_000;
 const TICKS_PER_MS: i64 = 10_000;
 
@@ -49,14 +35,11 @@ thread_local! {
    static COM_READY: Cell<bool> = const { Cell::new(false) };
 }
 
-/// WinRT needs the calling thread in an apartment. Each host thread that
-/// asks is set up once.
 fn init_thread() {
    COM_READY.with(|ready| {
       if ready.get() {
          return;
       }
-      // SAFETY: a null reserved pointer is what `CoInitializeEx` takes.
       let result = unsafe { CoInitializeEx(std::ptr::null_mut(), COINIT_MULTITHREADED) };
       if result >= 0 || result == RPC_E_CHANGED_MODE {
          ready.set(true);
@@ -64,14 +47,8 @@ fn init_thread() {
    });
 }
 
-/// How long one WinRT async call may take before the read gives up. The host
-/// runs this library on the thread that drives every wasm plugin, so a hung
-/// player must not hold it.
 const WAIT_MS: u64 = 150;
 
-/// Waits for a WinRT async operation without an executor: WinRT finishes on
-/// its own thread pool, so polling its status is enough. Gives up at the
-/// deadline.
 macro_rules! wait {
    ($call:expr) => {{
       let operation: IAsyncOperation<_> = $call.ok()?;
@@ -94,9 +71,6 @@ fn now_ms() -> i64 {
       .map_or(0, |since| i64::try_from(since.as_millis()).unwrap_or(i64::MAX))
 }
 
-/// The player's name for display, from the app user model id Windows reports:
-/// `Spotify.exe`, `MSEdge`, `Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic`
-/// and paths such as `C:\...\vlc.exe` all become a short name.
 fn friendly_player(aumid: &str) -> String {
    const KNOWN: &[(&str, &str)] = &[
       ("spotify", "Spotify"),
@@ -164,8 +138,6 @@ fn label(status: PlaybackStatus) -> &'static str {
    }
 }
 
-/// The session Windows considers current, preferring one that is playing,
-/// then a paused one. `None` when nothing is open.
 fn pick(manager: &Manager) -> Option<Session> {
    let current = manager.GetCurrentSession().ok();
    if current
@@ -200,10 +172,6 @@ fn pick(manager: &Manager) -> Option<Session> {
    }
 }
 
-/// The duration and the position extrapolated to `now_ms`, both in
-/// milliseconds. While playing, Windows reports where the timeline was last
-/// updated, so the position is that point plus the time since, at the
-/// playback rate.
 fn position_at(
    status: PlaybackStatus,
    start: i64,
@@ -261,7 +229,6 @@ fn read() -> Option<Reading> {
    init_thread();
    let manager: Manager = wait!(Manager::RequestAsync());
    let session = pick(&manager)?;
-   // One playback query for both the status and the rate.
    let playback = session.GetPlaybackInfo().ok();
    let status = playback
       .as_ref()
@@ -376,24 +343,11 @@ impl Reading {
    }
 }
 
-/// Called by the host when the library loads. `api` is the host's table of
-/// services, which this library does not need.
-///
-/// # Safety
-///
-/// Called by the host with a valid `Api` pointer.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn raven_native_init(_api: *const c_void) -> i32 {
    0
 }
 
-/// Reads the current media session and replies with JSON: `{}` when nothing
-/// is playing.
-///
-/// # Safety
-///
-/// `reply` and `slot` come from the host; the reply bytes are copied before
-/// this returns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn now_playing(
    _arg: *const u8,
@@ -402,7 +356,6 @@ pub unsafe extern "C" fn now_playing(
    slot: *mut c_void,
 ) {
    let json = read().map_or_else(|| "{}".to_owned(), |reading| reading.to_json());
-   // SAFETY: the host passes a valid reply function and slot, and `json` outlives the call.
    unsafe { reply(slot, json.as_ptr(), json.len()) };
 }
 

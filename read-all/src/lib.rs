@@ -51,7 +51,6 @@ struct Options {
    text_only:             bool,
 }
 
-/// Holds the mount too, since dropping it removes the button.
 struct ListButton {
    node:     Node,
    _mounted: Mounted,
@@ -77,11 +76,6 @@ fn plural(count: usize, word: &str) -> String {
    format!("{count} {word}{ending}")
 }
 
-/// The server, or `None` for a DM, of each channel with messages past its
-/// read state or a mention in it. A channel's cached row can lag its read
-/// state's `last_message_id`, and a channel never opened has no read state, so
-/// it counts from when the account joined its server (a snowflake from
-/// `joined_at_ms`).
 const UNREAD: &str = "SELECT json_extract(CAST(c.v AS TEXT), '$.guild_id') FROM channels c LEFT \
                       JOIN read_states r ON r.k = substr(c.k, -20) LEFT JOIN guilds g ON g.k = \
                       substr(c.k, 1, 20) WHERE max(coalesce(CAST(json_extract(CAST(c.v AS TEXT), \
@@ -94,7 +88,6 @@ const UNREAD: &str = "SELECT json_extract(CAST(c.v AS TEXT), '$.guild_id') FROM 
                       1420070400000) * 4194304) OR json_extract(CAST(r.v AS TEXT), \
                       '$.mention_count') > 0";
 
-/// Servers muted until a time still to come, or for good.
 const MUTED: &str = "SELECT k FROM user_guild_settings WHERE json_extract(CAST(v AS TEXT), \
                      '$.muted') = 1 AND coalesce(json_extract(CAST(v AS TEXT), \
                      '$.mute_config.end_time'), '9') > strftime('%Y-%m-%dT%H:%M:%S', 'now')";

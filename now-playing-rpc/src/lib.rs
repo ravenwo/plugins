@@ -1,9 +1,3 @@
-//! Shows what is playing on this computer as a Discord activity: song,
-//! artist, cover art, time left and the current lyric line. The Windows
-//! helper library `native/` reads the system media session; lyrics come from
-//! LRCLIB and cover art from iTunes or Deezer, both free and keyless.
-//! Ported from the `now-playing-rpc` app.
-
 use std::{
    cell::RefCell,
    collections::HashMap,
@@ -39,21 +33,14 @@ use raven::plugin::{
    },
 };
 
-/// The Windows helper library, published as a release asset of
-/// `ravenwo/plugins`, and the SHA-256 the host checks it against.
 const NATIVE_URL: &str = "https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-1/raven_now_playing-x86_64-pc-windows-msvc.dll";
 const NATIVE_SHA256: &str = "c6785601345281a5e547aa54129aaae78d3f3ac93a4641b1db68ba6c8fa0e980";
-/// Discord shows at most this many characters in an activity line.
 const MAX_TEXT: usize = 128;
-/// Lyric and cover entries kept; the oldest is dropped first.
 const CACHE_LIMIT: usize = 60;
-/// How long the first update of a new song waits for its lyric and cover.
 const TRACK_WAIT_MS: u64 = 1000;
 const DEFAULT_POLL_MS: f64 = 500.0;
-/// Wait before asking again when the helper library could not be loaded.
 const RETRY_MS: u64 = 5000;
 const NOTHING: &str = "nothing";
-/// Deferred tags.
 const START: u32 = 1;
 const LYRICS: u32 = 2;
 const COVER: u32 = 3;
@@ -92,7 +79,6 @@ struct Options {
    min_update_ms:    f64,
 }
 
-/// What the helper library replies: the current media session, or `{}`.
 #[derive(Default, raven_sdk::FromJson)]
 struct Media {
    #[json(default)]
@@ -125,7 +111,6 @@ struct Lookup {
    cover:       Option<String>,
 }
 
-/// A lyric or cover lookup in flight, by deferred id.
 struct Pending {
    key:         String,
    title:       String,
@@ -135,22 +120,16 @@ struct Pending {
 }
 
 struct State {
-   /// The loaded helper library's id.
    library:        Option<u32>,
-   /// When to try loading the helper library again.
    library_retry:  u64,
    sequence:       u64,
    pending:        HashMap<u64, Pending>,
-   /// Track key to its lyric and cover, newest last.
    cache:          Vec<(String, Lookup)>,
-   /// What the last update showed; `nothing` before the first one.
    last_signature: String,
    last_track_key: String,
    last_sent_at:   u64,
-   /// A new song's key, and when its first update was first held back.
    pending_key:    String,
    pending_at:     u64,
-   /// The last warning logged, so each problem is logged once.
    warned:         String,
 }
 
@@ -195,7 +174,6 @@ fn application(options: &Options) -> Option<u64> {
       .filter(|&id| id != 0)
 }
 
-/// A timing setting, or `fallback` when it is missing or under 100 ms.
 fn ms(value: f64, fallback: f64) -> f64 {
    if value.is_finite() && value >= 100.0 {
       value
@@ -204,7 +182,6 @@ fn ms(value: f64, fallback: f64) -> f64 {
    }
 }
 
-/// One line of at most `MAX_TEXT` characters, whitespace collapsed.
 fn truncate(value: &str) -> String {
    let text = value.split_whitespace().collect::<Vec<_>>().join(" ");
    if text.chars().count() <= MAX_TEXT {
@@ -227,10 +204,7 @@ fn warn_once(key: &str, message: &str) {
    }
 }
 
-/* ---------------------------------------------------------------- lyrics */
 
-/// Whether a bracketed part of a title is noise like "Official Video" or
-/// "[HD]".
 fn is_noise(content: &str) -> bool {
    let lower = content.to_ascii_lowercase();
    ["official", "video", "audio", "lyric", "visualiser", "visualizer"]
@@ -239,8 +213,6 @@ fn is_noise(content: &str) -> bool {
       || ["mv", "hd", "4k"].iter().any(|word| has_word(&lower, word))
 }
 
-/// Whether `word` sits in `text` with no ASCII letter, digit or underscore on
-/// either side, like `\b` in a regular expression.
 fn has_word(text: &str, word: &str) -> bool {
    let bytes = text.as_bytes();
    let mut from = 0;
@@ -264,8 +236,6 @@ fn is_word_byte(byte: u8) -> bool {
    byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-/// Drops bracketed parts of a title that hold noise: "Song (Official Video)"
-/// becomes "Song".
 fn strip_noise(value: &str) -> String {
    let mut out = String::with_capacity(value.len());
    let mut index = 0;
@@ -298,7 +268,6 @@ fn strip_noise(value: &str) -> String {
    out
 }
 
-/// Drops a trailing " - Official Video"-style credit.
 fn strip_credit(value: &str) -> String {
    const WORDS: [&str; 6] = [
       "official",
@@ -335,8 +304,6 @@ fn clean_title(value: &str) -> String {
    trimmed.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// One `[mm:ss]`, `[mm:ss.xx]` or `[mm:ss:xxx]` stamp at the start of `rest`:
-/// its time in seconds and how many bytes it took.
 fn stamp(rest: &str) -> Option<(f64, usize)> {
    if !rest.starts_with('[') {
       return None;
@@ -367,7 +334,6 @@ fn stamp(rest: &str) -> Option<(f64, usize)> {
    Some((minutes * 60.0 + seconds + fraction, close + 1))
 }
 
-/// LRC lines as (seconds, text), sorted by time.
 fn parse_lrc(text: &str) -> Vec<(f64, String)> {
    let mut entries = Vec::new();
    for raw in text.lines() {
@@ -415,8 +381,6 @@ fn is_stamp_line(line: &str) -> bool {
    line.len() >= 2 && line.starts_with('[') && line.ends_with(']')
 }
 
-/// The lyric line for `progress_ms`: the last synced line at or before it, or
-/// for plain lyrics, a line picked by how far the song has played.
 fn current_line(lyrics: Option<&Lyrics>, progress_ms: f64, duration_ms: f64) -> String {
    let Some(lyrics) = lyrics else {
       return String::new();
@@ -454,7 +418,6 @@ fn current_line(lyrics: Option<&Lyrics>, progress_ms: f64, duration_ms: f64) -> 
    String::new()
 }
 
-/* ------------------------------------------------------------------ http */
 
 fn encode(value: &str) -> String {
    const HEX: &[u8; 16] = b"0123456789ABCDEF";
@@ -483,7 +446,6 @@ fn query(pairs: &[(&str, String)]) -> String {
       .join("&")
 }
 
-/// The body of a 2xx GET, or `None`.
 async fn get(url: &str) -> Option<Vec<u8>> {
    let response = fetch(Request {
       method:  Method::Get,
@@ -515,8 +477,6 @@ fn lyrics_from(value: &Value) -> Option<Lyrics> {
    (synced.is_some() || plain.is_some()).then_some(Lyrics { synced, plain })
 }
 
-/// Looks a song up on LRCLIB: an exact match first, then a search whose
-/// closest length wins.
 async fn fetch_lyrics(title: &str, artist: &str, album: &str, duration_ms: f64) -> Option<Lyrics> {
    let track = title.trim();
    if track.is_empty() {
@@ -607,10 +567,7 @@ async fn fetch_lyrics(title: &str, artist: &str, album: &str, duration_ms: f64) 
    None
 }
 
-/* ----------------------------------------------------------------- cover */
 
-/// Lowercase letters and digits only, with bracketed parts and punctuation
-/// turned into single spaces.
 fn words(value: &str) -> String {
    let lower = value.to_lowercase();
    let mut out = String::with_capacity(lower.len());
@@ -785,7 +742,6 @@ async fn from_deezer(title: &str, artist: &str) -> Option<String> {
    best.and_then(|(_, cover)| cover)
 }
 
-/// iTunes first, then Deezer.
 async fn find_cover(title: &str, artist: &str) -> Option<String> {
    if let Some(url) = from_itunes(title, artist).await {
       return Some(url);
@@ -793,7 +749,6 @@ async fn find_cover(title: &str, artist: &str) -> Option<String> {
    from_deezer(title, artist).await
 }
 
-/* -------------------------------------------------------------- activity */
 
 fn track_key(media: &Media) -> String {
    format!(
@@ -818,8 +773,6 @@ fn view_of(lookup: &Lookup) -> View {
    }
 }
 
-/// The cache entry for `key`; on a miss it starts the lyric and cover
-/// lookups, which fill the entry when they finish.
 fn look_up(key: &str, media: &Media) -> View {
    let (view, starts) = STATE.with_borrow_mut(|state| {
       if let Some((_, lookup)) = state.cache.iter().find(|(cached, _)| cached == key) {
@@ -893,8 +846,6 @@ async fn run_lookup(tag: u32, id: u64) {
    }
 }
 
-/// The loaded helper library's id, loading it on first use. `None` when it
-/// cannot load yet: the host asks the user to allow native code first.
 async fn library() -> Option<u32> {
    if let Some(id) = STATE.with_borrow(|state| state.library) {
       return Some(id);
@@ -939,7 +890,6 @@ fn read_media(library: u32) -> Option<Media> {
    }
 }
 
-/// Clears the activity once nothing is shown any more.
 async fn clear_shown() {
    let shown = STATE.with_borrow(|state| state.last_signature != NOTHING);
    if !shown {
@@ -1026,7 +976,6 @@ async fn tick(options: &Options) {
             state.pending_key = key.clone();
             state.pending_at = now();
          }
-         // Wait a moment for the lyric and cover so the first update is complete.
          (!view.lyrics_ready || !view.cover_ready)
             && now().saturating_sub(state.pending_at) < TRACK_WAIT_MS
       });

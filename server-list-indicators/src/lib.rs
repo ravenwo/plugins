@@ -164,7 +164,6 @@ impl Plugin for ServerListIndicators {
    }
 
    async fn gateway_event(_tag: Hook, payload: &Payload) {
-      // A friend's presence comes without a server, a member's with one.
       if payload.guild().is_none() {
          refresh().await;
       }

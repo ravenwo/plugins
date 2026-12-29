@@ -53,7 +53,6 @@ struct Options {
    remember: bool,
 }
 
-/// The header button and the mount that keeps it drawn.
 struct HeaderButton {
    node:     Node,
    _mounted: Mounted,

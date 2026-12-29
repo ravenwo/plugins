@@ -1,6 +1,3 @@
-//! Hides the Nitro, Shop and Quests rows in the DM list and the Gift button in
-//! the message box.
-
 use std::cell::RefCell;
 
 use raven::plugin::{
