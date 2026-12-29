@@ -1,0 +1,23 @@
+[package]
+name        = "raven-now-playing-native"
+version     = "0.1.0"
+edition     = "2024"
+publish     = false
+description = "Windows media session helper for the now-playing-rpc Raven plugin"
+
+[lib]
+name       = "raven_now_playing"
+crate-type = [ "cdylib" ]
+
+[workspace]
+
+[dependencies]
+windows        = { version = "0.62", features = [ "Media_Control", "Foundation" ] }
+windows-future = "0.3"
+
+[profile.release]
+codegen-units = 1
+lto           = true
+opt-level     = "s"
+panic         = "abort"
+strip         = true
