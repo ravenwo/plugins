@@ -1,6 +1,6 @@
 [package]
 name        = "raven-now-playing-native"
-version     = "0.2.0"
+version     = "0.2.1"
 edition     = "2024"
 publish     = false
 description = "Windows media session helper for the now-playing-rpc Raven plugin"

@@ -23,17 +23,21 @@ Music, SoundCloud, Spotify Web, Amazon Music, Deezer, TIDAL, Qobuz).
 Browser tabs often put the site name in the title, the artist in the channel
 name, or nothing at all. The helper removes site suffixes (` - YouTube`,
 ` - YouTube Music`, ` | Pandora`, ` - SoundCloud` and others), splits
-`Artist - Song` titles, cleans channel names (` - Topic`, `VEVO`, `Official`),
-and reads `Song - song and lyrics by Artist` (Spotify Web) and
+`Artist - Song` titles, and uses that title artist over an unrelated channel
+name (for uploads by third-party channels) in browser sessions. It cleans
+channel names (` - Topic`, `VEVO`, `Official`) and reads
+`Song - song and lyrics by Artist` (Spotify Web) and
 `Stream Song by Artist` (SoundCloud) tab titles. It returns the site or service
 in the `source` field.
 
 Pandora does not publish song data to Windows. For Pandora, install the Raven
 Web browser extension: its content script reads the Pandora player page and
-sends the song to the helper on `http://127.0.0.1:47610` to `47619`. A playing
-desktop player wins over a browser; a Pandora report wins over a browser media
-session. Extension reports have no timeline, so they show the artist instead of
-a lyric line.
+sends the song to the helper on `http://127.0.0.1:47610` to `47619` with an
+`X-Raven-Now-Playing: 1` header. Web pages cannot add that header without a
+cross-origin check, which the helper refuses, and the helper bound to loopback
+only. A playing desktop player wins over a browser; a Pandora report wins over
+a browser media session. Extension reports have no timeline, so they show the
+artist instead of a lyric line.
 
 ## How it works
 
@@ -46,12 +50,11 @@ a lyric line.
   settings. A media read that takes over 150 ms is given up and tried again on
   the next check, so a stuck player cannot hold the thread.
 - The first line is `Song — Artist` while a lyric line is shown, else `Song`.
-  The second line is the current lyric line, else the artist. The big picture is
-  the cover art. While playing, the activity counts down the time left.
-- The first line is cleaned for display (`(Official Video)` and similar labels
-  are dropped). When the artist is empty, the second line shows the site or
-  player name instead. A lyric line needs a known duration, so browser tabs and
-  extension reports without one show the artist.
+  It is cleaned for display: `(Official Video)` and similar labels are dropped.
+  The second line is the current lyric line, else the artist, else the site or
+  player name. A lyric line needs a known duration, so browser tabs and
+  extension reports without one show the artist. The big picture is the cover
+  art. While playing, the activity counts down the time left.
 - Lyric and cover lookups try several title and artist pairs (raw, cleaned,
   and split in both orders when the artist is missing) and are cached for the
   last 60 songs. A new song waits up to a second for them so the first update is
@@ -79,7 +82,7 @@ time the plugin loads its library, and reloads the plugin when the user
 accepts. The library is a GitHub release asset of this repository, pinned by
 URL and SHA-256 in `src/lib.rs`:
 
-`https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-2/raven_now_playing-x86_64-pc-windows-msvc.dll`
+`https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-3/raven_now_playing-x86_64-pc-windows-msvc.dll`
 
 To change the helper library:
 

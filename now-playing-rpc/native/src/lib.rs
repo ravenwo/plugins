@@ -101,7 +101,15 @@ const VERSION_WORDS: &[&str] = &[
    "ft",
    "featuring",
    "prod",
+   "part",
+   "pt",
+   "vol",
+   "chapter",
+   "episode",
+   "remix",
 ];
+
+const SECOND_VERSION_WORDS: &[&str] = &["version", "remaster", "remastered", "mix", "edit", "remix"];
 
 #[link(name = "ole32")]
 unsafe extern "system" {
@@ -407,12 +415,18 @@ fn split_credit(title: &str) -> Option<(String, String)> {
    if left.is_empty() || right.is_empty() || left.chars().count() > 60 {
       return None;
    }
-   let first = right
+   let lower = right.to_ascii_lowercase();
+   let mut tokens = lower
       .split(|ch: char| !ch.is_alphanumeric())
-      .next()
-      .unwrap_or_default()
-      .to_ascii_lowercase();
-   if VERSION_WORDS.contains(&first.as_str()) {
+      .filter(|token| !token.is_empty());
+   let first = tokens.next().unwrap_or_default();
+   let near: Vec<&str> = tokens.take(3).collect();
+   if VERSION_WORDS.contains(&first)
+      || near
+         .iter()
+         .any(|token| SECOND_VERSION_WORDS.contains(token))
+      || first.chars().all(|ch| ch.is_ascii_digit())
+   {
       return None;
    }
    Some((left.to_owned(), right.to_owned()))
@@ -508,6 +522,15 @@ fn normalize(title: &str, artist: &str, subtitle: &str, player: &str) -> (String
       title = rest;
       if let Some(name) = canonical {
          artist = name;
+      }
+   }
+   if (artist.is_empty() || is_browser_player(player))
+      && let Some((found_artist, found_title)) = split_credit(&title)
+   {
+      let found_artist = clean_artist(&found_artist);
+      if artist.is_empty() || compact(&found_artist) != compact(&artist) {
+         artist = found_artist;
+         title = found_title;
       }
    }
    if source.is_empty() {
@@ -667,10 +690,18 @@ fn report_reading(body: &[u8]) -> Option<Reading> {
 
 fn respond(stream: &mut TcpStream, status: &str) {
    let reply = format!(
-      "HTTP/1.1 {status}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Content-Type\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+      "HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
    );
    let _ = stream.write_all(reply.as_bytes());
    let _ = stream.flush();
+}
+
+fn origin_allowed(origin: Option<&str>) -> bool {
+   origin.is_none_or(|origin| {
+      ["chrome-extension://", "moz-extension://", "safari-web-extension://"]
+         .iter()
+         .any(|prefix| origin.starts_with(prefix))
+   })
 }
 
 fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
@@ -716,11 +747,28 @@ fn handle(mut stream: TcpStream) {
    let head = String::from_utf8_lossy(&data[..start]).to_ascii_lowercase();
    let request = head.lines().next().unwrap_or_default();
    if request.starts_with("options ") {
-      respond(&mut stream, "204 No Content");
+      respond(&mut stream, "403 Forbidden");
       return;
    }
    if !request.starts_with("post /now-playing") {
       respond(&mut stream, "404 Not Found");
+      return;
+   }
+   let origin = head.lines().skip(1).find_map(|line| {
+      line.split_once(':')
+         .and_then(|(name, value)| (name.trim() == "origin").then(|| value.trim().to_owned()))
+   });
+   if !origin_allowed(origin.as_deref()) {
+      respond(&mut stream, "403 Forbidden");
+      return;
+   }
+   let allowed = head.lines().skip(1).any(|line| {
+      line.split_once(':').is_some_and(|(name, value)| {
+         name.trim() == "x-raven-now-playing" && value.trim() == "1"
+      })
+   });
+   if !allowed {
+      respond(&mut stream, "403 Forbidden");
       return;
    }
    let Some(body) = data.get(start..start + body_len) else {
@@ -1050,6 +1098,50 @@ mod tests {
    }
 
    #[test]
+   fn third_party_channels_use_the_title_artist() {
+      let (title, artist, source) = normalize(
+         "Adele - Hello (Official Music Video)",
+         "BBC Music",
+         "",
+         "Google Chrome",
+      );
+      assert_eq!(title, "Hello (Official Music Video)");
+      assert_eq!(artist, "Adele");
+      assert_eq!(source, "Google Chrome");
+
+      let (title, artist, _) = normalize(
+         "Queen - Bohemian Rhapsody (Official Video Remastered)",
+         "7clouds",
+         "",
+         "Firefox",
+      );
+      assert_eq!(title, "Bohemian Rhapsody (Official Video Remastered)");
+      assert_eq!(artist, "Queen");
+
+      let (title, artist, _) = normalize("Song - Something", "Band", "", "Spotify");
+      assert_eq!(title, "Song - Something");
+      assert_eq!(artist, "Band");
+
+      let (title, artist, _) = normalize(
+         "Bohemian Rhapsody - 2011 Remaster",
+         "",
+         "",
+         "Google Chrome",
+      );
+      assert_eq!(title, "Bohemian Rhapsody - 2011 Remaster");
+      assert_eq!(artist, "");
+
+      let (title, artist, _) = normalize(
+         "Love Story - Taylor's Version",
+         "",
+         "",
+         "Google Chrome",
+      );
+      assert_eq!(title, "Love Story - Taylor's Version");
+      assert_eq!(artist, "");
+   }
+
+   #[test]
    fn empty_site_titles_are_dropped() {
       let (title, _, _) = normalize("YouTube", "", "", "Google Chrome");
       assert!(title.is_empty());
@@ -1099,6 +1191,15 @@ mod tests {
       assert!(report_reading(br#"{"title":"","state":"Playing"}"#).is_none());
       assert!(report_reading(br#"{"title":"Song","state":"Stopped"}"#).is_none());
       assert!(report_reading(b"not json").is_none());
+   }
+
+   #[test]
+   fn only_extensions_may_post_reports() {
+      assert!(origin_allowed(None));
+      assert!(origin_allowed(Some("chrome-extension://abcdef")));
+      assert!(origin_allowed(Some("moz-extension://abcdef")));
+      assert!(!origin_allowed(Some("https://evil.example")));
+      assert!(!origin_allowed(Some("null")));
    }
 
    #[test]

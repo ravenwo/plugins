@@ -33,8 +33,8 @@ use raven::plugin::{
    },
 };
 
-const NATIVE_URL: &str = "https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-2/raven_now_playing-x86_64-pc-windows-msvc.dll";
-const NATIVE_SHA256: &str = "fd5d3a4501c33c5dc40cd07af839d65dfe7f4c5a8bacb7e49d45b8d41fdeef64";
+const NATIVE_URL: &str = "https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-3/raven_now_playing-x86_64-pc-windows-msvc.dll";
+const NATIVE_SHA256: &str = "bcb75ee6d942899ed5fcfa2507b8eed73c172d7af2bf10af245a7ce36aea4cd5";
 const MAX_TEXT: usize = 128;
 const CACHE_LIMIT: usize = 60;
 const TRACK_WAIT_MS: u64 = 1000;
@@ -551,9 +551,9 @@ fn lookup_candidates(title: &str, artist: &str) -> Vec<(String, String)> {
    if title.is_empty() {
       return out;
    }
-   add(title, artist);
    let clean = clean_title(title);
    add(&clean, artist);
+   add(title, artist);
    if !artist.is_empty() {
       let clean_artist = clean_title(artist);
       add(&clean, &clean_artist);
@@ -563,15 +563,14 @@ fn lookup_candidates(title: &str, artist: &str) -> Vec<(String, String)> {
       } else if let Some(rest) = strip_leading_artist(&clean, artist) {
          add(&rest, &clean_artist);
       }
-   } else if let Some((left, right)) = split_title(title) {
+   }
+   if let Some((left, right)) = split_title(title) {
       let left_clean = clean_title(&left);
       let right_clean = clean_title(&right);
       add(&right_clean, &left_clean);
       add(&left_clean, &right_clean);
-      add(&right, &left);
-      add(&left, &right);
    }
-   out.truncate(6);
+   out.truncate(5);
    out
 }
 
@@ -622,19 +621,18 @@ async fn fetch_lyrics(
    }
 
    let mut searches: Vec<Vec<(&str, String)>> = Vec::new();
-   for (track, singer) in candidates {
-      if !singer.is_empty() {
-         searches.push(vec![
-            ("track_name", track.clone()),
-            ("artist_name", singer.clone()),
-         ]);
+   for (index, (track, singer)) in candidates.iter().enumerate() {
+      if singer.is_empty() {
+         searches.push(vec![("q", track.clone())]);
+         continue;
       }
-      let words = if singer.is_empty() {
-         track.clone()
-      } else {
-         format!("{track} {singer}")
-      };
-      searches.push(vec![("q", words)]);
+      searches.push(vec![
+         ("track_name", track.clone()),
+         ("artist_name", singer.clone()),
+      ]);
+      if index == 0 {
+         searches.push(vec![("q", format!("{track} {singer}"))]);
+      }
    }
    for pairs in searches {
       let url = format!("{base}/search?{}", query(&pairs));
@@ -1174,7 +1172,7 @@ struct NowPlayingRpc;
    grants: [presence, http, native],
    description: "Shows what you are listening to on your profile: song, artist, cover art, time left and the current lyric line",
    warning: "Reads what Windows reports as playing, looks up lyrics and cover art on the internet, and runs its own helper library to read the Windows media session and browser reports",
-   version: "0.2.0",
+   version: "0.2.1",
    author: "Raven",
    platform: "windows",
    enabled: false,
