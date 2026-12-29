@@ -229,6 +229,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "highlight-keywords"
+version = "1.0.0"
+dependencies = [
+ "raven-sdk",
+]
+
+[[package]]
 name = "id-arena"
 version = "2.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -671,6 +678,13 @@ dependencies = [
 [[package]]
 name = "text-replace"
 version = "0.3.1"
+dependencies = [
+ "raven-sdk",
+]
+
+[[package]]
+name = "timestamp-button"
+version = "1.0.0"
 dependencies = [
  "raven-sdk",
 ]
