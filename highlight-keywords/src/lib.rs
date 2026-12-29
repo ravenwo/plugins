@@ -33,8 +33,9 @@ enum Hook {
    MessagesGet,
 }
 
-#[derive(Clone, Copy, raven_sdk::Choice)]
+#[derive(Clone, Copy, Default, raven_sdk::Choice)]
 enum Style {
+   #[default]
    #[choice(value = "bold", label = "Bold")]
    Bold,
    #[choice(value = "underline", label = "Underline")]
@@ -88,7 +89,7 @@ struct Options {
 #[derive(Default)]
 struct Matcher {
    keywords:       Vec<Vec<char>>,
-   style:          Option<Style>,
+   style:          Style,
    whole_words:    bool,
    case_sensitive: bool,
 }
@@ -129,13 +130,13 @@ impl Matcher {
       keywords.sort_by(|left, right| right.len().cmp(&left.len()).then_with(|| left.cmp(right)));
       Self {
          keywords,
-         style: Some(options.style),
+         style: options.style,
          whole_words: options.whole_words,
          case_sensitive: options.case_sensitive,
       }
    }
 
-   fn match_at(&self, rest: &str, previous: Option<char>, next_after_word: bool) -> Option<usize> {
+   fn match_at(&self, rest: &str, previous: Option<char>) -> Option<usize> {
       for keyword in &self.keywords {
          if !keyword
             .iter()
@@ -149,27 +150,22 @@ impl Matcher {
             continue;
          };
          let mut end = first.len_utf8();
-         let mut last = first;
          for _ in 1..keyword.len() {
             let Some(c) = chars.next() else {
                break;
             };
             end += c.len_utf8();
-            last = c;
          }
          let next = rest[end..].chars().next();
          if self.whole_words {
             if previous.is_some_and(word_char) {
                continue;
             }
-            if next.is_some_and(word_char) || (next.is_none() && next_after_word) {
+            if next.is_some_and(word_char) {
                continue;
             }
          }
          if previous.is_some_and(marker_char) || next.is_some_and(marker_char) {
-            continue;
-         }
-         if last.len_utf8() == 0 {
             continue;
          }
          return Some(end);
@@ -178,19 +174,54 @@ impl Matcher {
    }
 
    fn apply(&self, text: &str) -> String {
-      let Some(style) = self.style else {
-         return text.to_owned();
-      };
       if self.keywords.is_empty() {
          return text.to_owned();
       }
-      let (open, close) = style.markers();
+      let (open, close) = self.style.markers();
       let mut out = String::with_capacity(text.len());
       let mut idx = 0;
       let mut previous = None;
+      let mut code_fence = false;
+      let mut inline_code = false;
+      let mut spoiler = false;
+      let mut url = false;
       while idx < text.len() {
          let rest = &text[idx..];
-         if let Some(len) = self.match_at(rest, previous, false) {
+         if rest.starts_with("```") {
+            code_fence = !code_fence;
+            out.push_str("```");
+            previous = Some('`');
+            idx += 3;
+            continue;
+         }
+         if code_fence {
+            let Some(c) = rest.chars().next() else {
+               break;
+            };
+            out.push(c);
+            previous = Some(c);
+            idx += c.len_utf8();
+            continue;
+         }
+         if rest.starts_with("||") {
+            spoiler = !spoiler;
+            out.push_str("||");
+            previous = Some('|');
+            idx += 2;
+            continue;
+         }
+         if rest.starts_with("http://") || rest.starts_with("https://") {
+            url = true;
+         }
+         let c = rest.chars().next();
+         if url && c.is_some_and(char::is_whitespace) {
+            url = false;
+         }
+         if !inline_code
+            && !spoiler
+            && !url
+            && let Some(len) = self.match_at(rest, previous)
+         {
             out.push_str(open);
             out.push_str(&rest[..len]);
             out.push_str(close);
@@ -198,9 +229,12 @@ impl Matcher {
             idx += len;
             continue;
          }
-         let Some(c) = rest.chars().next() else {
+         let Some(c) = c else {
             break;
          };
+         if c == '`' {
+            inline_code = !inline_code;
+         }
          out.push(c);
          previous = Some(c);
          idx += c.len_utf8();
