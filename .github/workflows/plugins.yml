@@ -85,11 +85,12 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           zip="dist/raven-plugins-wasm-v${version}.zip"
+          count="$(find dist/plugins -maxdepth 1 -name '*.wasm' | wc -l | tr -d ' ')"
           notes="$RUNNER_TEMP/release-notes.md"
           {
             echo "Raven Plugins v${version}: every bundled plugin built as a packed WebAssembly component, ready for Raven on desktop, Android and iOS."
             echo
-            echo "- \`raven-plugins-wasm-v${version}.zip\`: 68 packed \`.wasm\` plugin components. Use these; the raw modules in v1.0.0 are not loadable by Raven."
+            echo "- \`raven-plugins-wasm-v${version}.zip\`: ${count} packed \`.wasm\` plugin components. Use these; the raw modules in v1.0.0 are not loadable by Raven."
             echo "- Each plugin manifest carries its platform label (\`desktop\`, \`mobile\`, or a specific OS target), so Raven only starts the plugins that work on the device."
             echo
             echo "Built from ravenwo/plugins at $(git -C plugins rev-parse --short HEAD) with raven-plugin-pack."
