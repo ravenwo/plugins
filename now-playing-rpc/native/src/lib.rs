@@ -1,6 +1,21 @@
 use std::{
    cell::Cell,
    ffi::c_void,
+   io::{
+      Read,
+      Write,
+   },
+   net::{
+      TcpListener,
+      TcpStream,
+   },
+   ops::RangeInclusive,
+   sync::{
+      Mutex,
+      OnceLock,
+      PoisonError,
+   },
+   thread,
    time::{
       Duration,
       Instant,
@@ -9,6 +24,7 @@ use std::{
    },
 };
 
+use serde::Deserialize;
 use windows::Media::Control::{
    GlobalSystemMediaTransportControlsSession as Session,
    GlobalSystemMediaTransportControlsSessionManager as Manager,
@@ -25,6 +41,67 @@ const COINIT_MULTITHREADED: u32 = 0;
 const RPC_E_CHANGED_MODE: i32 = 0x8001_0106_u32 as i32;
 const EPOCH_TICKS: i64 = 116_444_736_000_000_000;
 const TICKS_PER_MS: i64 = 10_000;
+const WAIT_MS: u64 = 150;
+const MAX_READS: usize = 8;
+const REPORT_TTL: Duration = Duration::from_secs(6);
+const MAX_REQUEST: usize = 16_384;
+const NOW_PLAYING_PORTS: RangeInclusive<u16> = 47610..=47619;
+
+const SITES: &[(&str, &str)] = &[
+   ("youtube music", "YouTube Music"),
+   ("youtube", "YouTube"),
+   ("pandora", "Pandora"),
+   ("soundcloud", "SoundCloud"),
+   ("spotify web player", "Spotify"),
+   ("spotify", "Spotify"),
+   ("amazon music", "Amazon Music"),
+   ("deezer", "Deezer"),
+   ("tidal", "TIDAL"),
+   ("apple music", "Apple Music"),
+   ("iheartradio", "iHeartRadio"),
+   ("audible", "Audible"),
+   ("bandcamp", "Bandcamp"),
+   ("qobuz", "Qobuz"),
+];
+
+const VERSION_WORDS: &[&str] = &[
+   "remaster",
+   "remastered",
+   "live",
+   "radio",
+   "edit",
+   "mix",
+   "version",
+   "demo",
+   "acoustic",
+   "instrumental",
+   "extended",
+   "original",
+   "bonus",
+   "deluxe",
+   "mono",
+   "stereo",
+   "single",
+   "album",
+   "explicit",
+   "clean",
+   "sped",
+   "slowed",
+   "reverb",
+   "nightcore",
+   "from",
+   "soundtrack",
+   "karaoke",
+   "cover",
+   "session",
+   "unplugged",
+   "anniversary",
+   "edition",
+   "feat",
+   "ft",
+   "featuring",
+   "prod",
+];
 
 #[link(name = "ole32")]
 unsafe extern "system" {
@@ -46,8 +123,6 @@ fn init_thread() {
       }
    });
 }
-
-const WAIT_MS: u64 = 150;
 
 macro_rules! wait {
    ($call:expr) => {{
@@ -74,10 +149,23 @@ fn now_ms() -> i64 {
 fn friendly_player(aumid: &str) -> String {
    const KNOWN: &[(&str, &str)] = &[
       ("spotify", "Spotify"),
+      ("youtube music", "YouTube Music"),
+      ("youtubemusic", "YouTube Music"),
+      ("youtube-music", "YouTube Music"),
+      ("youtube", "YouTube"),
+      ("pandora", "Pandora"),
+      ("soundcloud", "SoundCloud"),
+      ("amazon music", "Amazon Music"),
+      ("amazonmusic", "Amazon Music"),
+      ("qobuz", "Qobuz"),
+      ("plexamp", "Plexamp"),
       ("msedge", "Microsoft Edge"),
       ("microsoftedge", "Microsoft Edge"),
       ("chrome", "Google Chrome"),
+      ("chromium", "Chromium"),
       ("firefox", "Firefox"),
+      ("waterfox", "Waterfox"),
+      ("librewolf", "LibreWolf"),
       ("opera", "Opera"),
       ("brave", "Brave"),
       ("vivaldi", "Vivaldi"),
@@ -90,9 +178,10 @@ fn friendly_player(aumid: &str) -> String {
       ("foobar2000", "foobar2000"),
       ("musicbee", "MusicBee"),
       ("aimp", "AIMP"),
+      ("winamp", "Winamp"),
+      ("iheartradio", "iHeartRadio"),
       ("tidal", "TIDAL"),
       ("deezer", "Deezer"),
-      ("youtubemusic", "YouTube Music"),
    ];
    let trimmed = aumid.trim();
    if trimmed.is_empty() {
@@ -119,6 +208,21 @@ fn friendly_player(aumid: &str) -> String {
    package.to_owned()
 }
 
+fn is_browser_player(player: &str) -> bool {
+   matches!(
+      player,
+      "Google Chrome"
+         | "Microsoft Edge"
+         | "Chromium"
+         | "Firefox"
+         | "Waterfox"
+         | "LibreWolf"
+         | "Opera"
+         | "Brave"
+         | "Vivaldi"
+   )
+}
+
 fn status_of(session: &Session) -> PlaybackStatus {
    session
       .GetPlaybackInfo()
@@ -138,38 +242,33 @@ fn label(status: PlaybackStatus) -> &'static str {
    }
 }
 
-fn pick(manager: &Manager) -> Option<Session> {
-   let current = manager.GetCurrentSession().ok();
-   if current
-      .as_ref()
-      .is_some_and(|session| status_of(session) == PlaybackStatus::Playing)
-   {
-      return current;
+fn candidates(manager: &Manager) -> Vec<(Session, bool, PlaybackStatus)> {
+   let mut list: Vec<(Session, bool, PlaybackStatus)> = Vec::new();
+   let mut seen: Vec<String> = Vec::new();
+   let mut add = |session: Session, current: bool, seen: &mut Vec<String>| {
+      let id = session
+         .SourceAppUserModelId()
+         .map(|id| id.to_string())
+         .unwrap_or_default();
+      if !id.is_empty() && seen.contains(&id) {
+         return;
+      }
+      seen.push(id);
+      let status = status_of(&session);
+      list.push((session, current, status));
+   };
+   if let Ok(session) = manager.GetCurrentSession() {
+      add(session, true, &mut seen);
    }
-   let mut first_playing: Option<Session> = None;
-   let mut first_paused: Option<Session> = None;
    if let Ok(sessions) = manager.GetSessions() {
       for index in 0..sessions.Size().unwrap_or(0) {
-         let Ok(session) = sessions.GetAt(index) else {
-            continue;
-         };
-         let status = status_of(&session);
-         if status == PlaybackStatus::Playing {
-            first_playing = Some(session);
-            break;
-         }
-         if status == PlaybackStatus::Paused && first_paused.is_none() {
-            first_paused = Some(session);
+         if let Ok(session) = sessions.GetAt(index) {
+            add(session, false, &mut seen);
          }
       }
    }
-   if first_playing.is_some() {
-      return first_playing;
-   }
-   match current {
-      Some(session) if status_of(&session) == PlaybackStatus::Paused => Some(session),
-      _ => first_paused,
-   }
+   list.sort_by_key(|(_, current, status)| (*status != PlaybackStatus::Playing, !*current));
+   list
 }
 
 fn position_at(
@@ -215,51 +314,251 @@ fn clean(value: String) -> String {
    value.trim().to_owned()
 }
 
+fn compact(value: &str) -> String {
+   value
+      .chars()
+      .filter(|ch| ch.is_alphanumeric())
+      .flat_map(char::to_lowercase)
+      .collect()
+}
+
+fn strip_site_suffix(title: &str) -> (String, String) {
+   let mut text = title.trim().to_owned();
+   let mut source = String::new();
+   for _ in 0..4 {
+      let lower = text.to_ascii_lowercase();
+      if let Some(at) = lower.rfind(" | listen online for free on soundcloud") {
+         let head = text.get(..at).unwrap_or_default().trim();
+         if !head.is_empty() {
+            text = head.to_owned();
+            if source.is_empty() {
+               source = "SoundCloud".to_owned();
+            }
+            continue;
+         }
+      }
+      let mut matched = false;
+      for sep in [" - ", " | ", " – ", " — ", " · ", " • "] {
+         let Some(at) = lower.rfind(sep) else {
+            continue;
+         };
+         let tail = lower.get(at + sep.len()..).unwrap_or_default().trim();
+         let Some((_, name)) = SITES.iter().find(|(key, _)| *key == tail) else {
+            continue;
+         };
+         let head = text.get(..at).unwrap_or_default().trim();
+         if head.is_empty() {
+            continue;
+         }
+         text = head.to_owned();
+         if source.is_empty() {
+            source = (*name).to_owned();
+         }
+         matched = true;
+         break;
+      }
+      if !matched {
+         break;
+      }
+   }
+   (text, source)
+}
+
+fn clean_artist(value: &str) -> String {
+   let mut text = value.trim().to_owned();
+   loop {
+      let lower = text.to_ascii_lowercase();
+      let stripped = if let Some(head) = lower.strip_suffix(" - topic") {
+         Some((head.len(), true))
+      } else if lower.ends_with("vevo") && text.len() > 5 {
+         Some((text.len() - 4, false))
+      } else if let Some(head) = lower.strip_suffix(" official channel") {
+         Some((head.len(), true))
+      } else if let Some(head) = lower.strip_suffix(" official") {
+         Some((head.len(), true))
+      } else {
+         None
+      };
+      let Some((end, trim)) = stripped else {
+         break;
+      };
+      let kept = text.get(..end).unwrap_or_default();
+      let kept = if trim { kept.trim_end() } else { kept.trim() };
+      if kept.is_empty() {
+         break;
+      }
+      text = kept.to_owned();
+   }
+   text
+}
+
+fn split_credit(title: &str) -> Option<(String, String)> {
+   let mut found: Option<(usize, usize)> = None;
+   for sep in [" - ", " – ", " — "] {
+      if let Some(at) = title.find(sep)
+         && found.is_none_or(|(best, _)| at < best)
+      {
+         found = Some((at, sep.len()));
+      }
+   }
+   let (at, len) = found?;
+   let left = title.get(..at).unwrap_or_default().trim();
+   let right = title.get(at + len..).unwrap_or_default().trim();
+   if left.is_empty() || right.is_empty() || left.chars().count() > 60 {
+      return None;
+   }
+   let first = right
+      .split(|ch: char| !ch.is_alphanumeric())
+      .next()
+      .unwrap_or_default()
+      .to_ascii_lowercase();
+   if VERSION_WORDS.contains(&first.as_str()) {
+      return None;
+   }
+   Some((left.to_owned(), right.to_owned()))
+}
+
+fn known_format(title: &str) -> Option<(String, String)> {
+   let lower = title.to_ascii_lowercase();
+   if let Some(at) = lower.find(" - song and lyrics by ") {
+      let head = title.get(..at).unwrap_or_default().trim();
+      let tail = title
+         .get(at + " - song and lyrics by ".len()..)
+         .unwrap_or_default()
+         .trim();
+      if !head.is_empty() && !tail.is_empty() {
+         return Some((head.to_owned(), tail.to_owned()));
+      }
+   }
+   if lower.starts_with("stream ") {
+      let rest = title.get("stream ".len()..).unwrap_or_default();
+      let lower_rest = lower.get("stream ".len()..).unwrap_or_default();
+      if let Some(at) = lower_rest.rfind(" by ") {
+         let head = rest.get(..at).unwrap_or_default().trim();
+         let tail = rest.get(at + 4..).unwrap_or_default().trim();
+         if !head.is_empty() && !tail.is_empty() {
+            return Some((head.to_owned(), tail.to_owned()));
+         }
+      }
+   }
+   None
+}
+
+fn strip_artist_prefix(title: &str, artist: &str) -> Option<(String, Option<String>)> {
+   let key = compact(artist);
+   if key.len() < 2 {
+      return None;
+   }
+   for sep in [" - ", " – ", " — ", " | ", ": "] {
+      let Some(at) = title.find(sep) else {
+         continue;
+      };
+      let prefix = title.get(..at).unwrap_or_default().trim();
+      if compact(prefix) != key {
+         continue;
+      }
+      let rest = title.get(at + sep.len()..).unwrap_or_default().trim();
+      if !rest.is_empty() {
+         return Some((rest.to_owned(), Some(prefix.to_owned())));
+      }
+   }
+   None
+}
+
+fn is_placeholder(title: &str, player: &str) -> bool {
+   let lower = title.trim().to_ascii_lowercase();
+   if lower.is_empty() {
+      return true;
+   }
+   if lower == player.trim().to_ascii_lowercase() {
+      return true;
+   }
+   SITES.iter().any(|(_, name)| lower == name.to_ascii_lowercase())
+      || is_browser_player(player)
+         && ["browser", "new tab", "untitled"].contains(&lower.as_str())
+}
+
+fn normalize(title: &str, artist: &str, subtitle: &str, player: &str) -> (String, String, String) {
+   let (stripped, mut source) = strip_site_suffix(title);
+   let mut title = if stripped.is_empty() {
+      title.trim().to_owned()
+   } else {
+      stripped
+   };
+   let mut artist = if !artist.trim().is_empty() {
+      clean_artist(artist)
+   } else {
+      clean_artist(subtitle)
+   };
+   if artist.is_empty()
+      && let Some((found_title, found_artist)) = known_format(&title)
+   {
+      title = found_title;
+      artist = clean_artist(&found_artist);
+   }
+   if artist.is_empty()
+      && let Some((found_artist, found_title)) = split_credit(&title)
+   {
+      artist = clean_artist(&found_artist);
+      title = found_title;
+   }
+   if !artist.is_empty()
+      && let Some((rest, canonical)) = strip_artist_prefix(&title, &artist)
+   {
+      title = rest;
+      if let Some(name) = canonical {
+         artist = name;
+      }
+   }
+   if source.is_empty() {
+      source = player.to_owned();
+   }
+   if artist.is_empty() && is_placeholder(&title, player) {
+      return (String::new(), String::new(), source);
+   }
+   (title, artist, source)
+}
+
+#[derive(Clone)]
 struct Reading {
    player:      String,
+   source:      String,
    title:       String,
    artist:      String,
    album:       String,
    duration_ms: i64,
    position_ms: i64,
-   status:      &'static str,
+   status:      String,
 }
 
-fn read() -> Option<Reading> {
-   init_thread();
-   let manager: Manager = wait!(Manager::RequestAsync());
-   let session = pick(&manager)?;
+fn reading_of(session: &Session, status: PlaybackStatus) -> Option<Reading> {
    let playback = session.GetPlaybackInfo().ok();
-   let status = playback
-      .as_ref()
-      .and_then(|info| info.PlaybackStatus().ok())
-      .unwrap_or(PlaybackStatus::Closed);
    let rate = playback
       .as_ref()
       .and_then(|info| info.PlaybackRate().ok())
       .and_then(|rate| rate.Value().ok())
       .filter(|rate| rate.is_finite() && (0.0..=16.0).contains(rate))
       .unwrap_or(1.0);
-   let player = friendly_player(
-      &session
-         .SourceAppUserModelId()
-         .map(|id| id.to_string())
-         .unwrap_or_default(),
-   );
    let properties = wait!(session.TryGetMediaPropertiesAsync());
-   let title = clean(
+   let raw_title = clean(
       properties
          .Title()
          .map(|title| title.to_string())
          .unwrap_or_default(),
    );
-   if title.is_empty() {
+   if raw_title.is_empty() {
       return None;
    }
-   let artist = clean(
+   let raw_artist = clean(
       properties
          .Artist()
          .map(|artist| artist.to_string())
+         .unwrap_or_default(),
+   );
+   let raw_subtitle = clean(
+      properties
+         .Subtitle()
+         .map(|subtitle| subtitle.to_string())
          .unwrap_or_default(),
    );
    let album = clean(
@@ -268,16 +567,235 @@ fn read() -> Option<Reading> {
          .map(|album| album.to_string())
          .unwrap_or_default(),
    );
-   let (duration_ms, position_ms) = timeline(&session, status, rate);
+   let player = friendly_player(
+      &session
+         .SourceAppUserModelId()
+         .map(|id| id.to_string())
+         .unwrap_or_default(),
+   );
+   let (title, artist, source) = normalize(&raw_title, &raw_artist, &raw_subtitle, &player);
+   if title.is_empty() {
+      return None;
+   }
+   let (duration_ms, position_ms) = timeline(session, status, rate);
    Some(Reading {
       player,
+      source,
       title,
       artist,
       album,
       duration_ms,
       position_ms,
-      status: label(status),
+      status: label(status).to_owned(),
    })
+}
+
+fn read_smtc() -> Option<Reading> {
+   let manager: Manager = wait!(Manager::RequestAsync());
+   let mut tries = 0;
+   for (session, _current, status) in candidates(&manager) {
+      if !matches!(status, PlaybackStatus::Playing | PlaybackStatus::Paused) {
+         continue;
+      }
+      if tries >= MAX_READS {
+         break;
+      }
+      tries += 1;
+      if let Some(reading) = reading_of(&session, status) {
+         return Some(reading);
+      }
+   }
+   None
+}
+
+#[derive(Deserialize)]
+struct ReportBody {
+   #[serde(default)]
+   title:  String,
+   #[serde(default)]
+   artist: String,
+   #[serde(default)]
+   album:  String,
+   #[serde(default)]
+   state:  String,
+   #[serde(default)]
+   source: String,
+   #[serde(default)]
+   player: String,
+}
+
+struct StoredReport {
+   received: Instant,
+   reading:  Reading,
+}
+
+static REPORT: Mutex<Option<StoredReport>> = Mutex::new(None);
+
+fn report_reading(body: &[u8]) -> Option<Reading> {
+   let body: ReportBody = serde_json::from_slice(body).ok()?;
+   let title = body.title.trim().to_owned();
+   if title.is_empty() {
+      return None;
+   }
+   let state = body.state.trim().to_ascii_lowercase();
+   let status = if state == "playing" {
+      "Playing"
+   } else if state == "paused" {
+      "Paused"
+   } else {
+      return None;
+   };
+   let player = match body.player.trim() {
+      "" => "Browser".to_owned(),
+      name => name.to_owned(),
+   };
+   let source = match body.source.trim() {
+      "" => player.clone(),
+      name => name.to_owned(),
+   };
+   Some(Reading {
+      player,
+      source,
+      title,
+      artist: body.artist.trim().to_owned(),
+      album: body.album.trim().to_owned(),
+      duration_ms: 0,
+      position_ms: 0,
+      status: status.to_owned(),
+   })
+}
+
+fn respond(stream: &mut TcpStream, status: &str) {
+   let reply = format!(
+      "HTTP/1.1 {status}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Headers: Content-Type\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+   );
+   let _ = stream.write_all(reply.as_bytes());
+   let _ = stream.flush();
+}
+
+fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+   haystack
+      .windows(needle.len())
+      .position(|window| window == needle)
+}
+
+fn handle(mut stream: TcpStream) {
+   let _ = stream.set_read_timeout(Some(Duration::from_millis(600)));
+   let _ = stream.set_write_timeout(Some(Duration::from_millis(600)));
+   let mut data: Vec<u8> = Vec::new();
+   let mut buffer = [0u8; 2048];
+   let mut head_end = None;
+   let mut body_len = 0usize;
+   loop {
+      if let Some(end) = find_bytes(&data, b"\r\n\r\n") {
+         let head = String::from_utf8_lossy(&data[..end]).to_ascii_lowercase();
+         body_len = head
+            .lines()
+            .find_map(|line| line.strip_prefix("content-length:"))
+            .and_then(|value| value.trim().parse::<usize>().ok())
+            .unwrap_or(0);
+         head_end = Some(end + 4);
+         if data.len() >= end + 4 + body_len {
+            break;
+         }
+      }
+      if data.len() > MAX_REQUEST || body_len > MAX_REQUEST {
+         respond(&mut stream, "413 Payload Too Large");
+         return;
+      }
+      match stream.read(&mut buffer) {
+         Ok(0) => break,
+         Ok(read) => data.extend_from_slice(&buffer[..read]),
+         Err(_) => break,
+      }
+   }
+   let Some(start) = head_end else {
+      respond(&mut stream, "400 Bad Request");
+      return;
+   };
+   let head = String::from_utf8_lossy(&data[..start]).to_ascii_lowercase();
+   let request = head.lines().next().unwrap_or_default();
+   if request.starts_with("options ") {
+      respond(&mut stream, "204 No Content");
+      return;
+   }
+   if !request.starts_with("post /now-playing") {
+      respond(&mut stream, "404 Not Found");
+      return;
+   }
+   let Some(body) = data.get(start..start + body_len) else {
+      respond(&mut stream, "400 Bad Request");
+      return;
+   };
+   let Some(reading) = report_reading(body) else {
+      respond(&mut stream, "400 Bad Request");
+      return;
+   };
+   *REPORT.lock().unwrap_or_else(PoisonError::into_inner) = Some(StoredReport {
+      received: Instant::now(),
+      reading,
+   });
+   respond(&mut stream, "204 No Content");
+}
+
+fn ensure_listener() {
+   static STARTED: OnceLock<()> = OnceLock::new();
+   STARTED.get_or_init(|| {
+      thread::spawn(|| {
+         let mut listener: Option<TcpListener> = None;
+         for port in NOW_PLAYING_PORTS {
+            if let Ok(bound) = TcpListener::bind(("127.0.0.1", port)) {
+               listener = Some(bound);
+               break;
+            }
+         }
+         let Some(listener) = listener else {
+            return;
+         };
+         for stream in listener.incoming().flatten() {
+            handle(stream);
+         }
+      });
+   });
+}
+
+fn fresh_report() -> Option<Reading> {
+   let guard = REPORT.lock().unwrap_or_else(PoisonError::into_inner);
+   let stored = guard.as_ref()?;
+   (stored.received.elapsed() <= REPORT_TTL).then(|| stored.reading.clone())
+}
+
+fn choose(smtc: Option<Reading>, report: Option<Reading>) -> Option<Reading> {
+   let smtc_playing = smtc
+      .as_ref()
+      .is_some_and(|reading| reading.status == "Playing");
+   let smtc_browser = smtc
+      .as_ref()
+      .is_some_and(|reading| is_browser_player(&reading.player));
+   let report_playing = report
+      .as_ref()
+      .is_some_and(|reading| reading.status == "Playing");
+   if smtc_playing && !smtc_browser {
+      return smtc;
+   }
+   if report_playing {
+      return report.or(smtc);
+   }
+   if smtc_playing {
+      return smtc;
+   }
+   if smtc_browser {
+      return report.or(smtc);
+   }
+   smtc.or(report)
+}
+
+fn read() -> Option<Reading> {
+   ensure_listener();
+   init_thread();
+   let smtc = read_smtc();
+   let report = fresh_report();
+   choose(smtc, report)
 }
 
 fn push_string(out: &mut String, value: &str) {
@@ -326,6 +844,8 @@ impl Reading {
       let mut out = String::with_capacity(256);
       out.push_str("{\"player\":");
       push_string(&mut out, &self.player);
+      out.push_str(",\"source\":");
+      push_string(&mut out, &self.source);
       out.push_str(",\"title\":");
       push_string(&mut out, &self.title);
       out.push_str(",\"artist\":");
@@ -337,7 +857,7 @@ impl Reading {
       out.push_str(",\"positionMs\":");
       push_number(&mut out, self.position_ms);
       out.push_str(",\"status\":");
-      push_string(&mut out, self.status);
+      push_string(&mut out, &self.status);
       out.push('}');
       out
    }
@@ -356,7 +876,7 @@ pub unsafe extern "C" fn now_playing(
    slot: *mut c_void,
 ) {
    let json = read().map_or_else(|| "{}".to_owned(), |reading| reading.to_json());
-   unsafe { reply(slot, json.as_ptr(), json.len()) };
+   unsafe { reply(slot, json.as_ptr(), json.len()) }
 }
 
 #[cfg(test)]
@@ -365,6 +885,19 @@ mod tests {
 
    fn ticks(ms: i64) -> i64 {
       ms * TICKS_PER_MS
+   }
+
+   fn sample(player: &str, status: &str) -> Reading {
+      Reading {
+         player: player.to_owned(),
+         source: player.to_owned(),
+         title: "Song".to_owned(),
+         artist: "Artist".to_owned(),
+         album: String::new(),
+         duration_ms: 0,
+         position_ms: 0,
+         status: status.to_owned(),
+      }
    }
 
    #[test]
@@ -387,8 +920,236 @@ mod tests {
          friendly_player(r"D:\Apps\foobar2000\foobar2000.exe"),
          "foobar2000"
       );
+      assert_eq!(friendly_player("Pandora.exe"), "Pandora");
+      assert_eq!(
+         friendly_player(r"C:\Users\me\AppData\Local\Programs\YouTube Music\YouTube Music.exe"),
+         "YouTube Music"
+      );
+      assert_eq!(
+         friendly_player("AmazonMusic.exe"),
+         "Amazon Music"
+      );
       assert_eq!(friendly_player("Some.MusicBox_k2q3!App"), "MusicBox");
       assert_eq!(friendly_player(""), "Unknown player");
+   }
+
+   #[test]
+   fn site_suffixes_become_a_source() {
+      assert_eq!(
+         strip_site_suffix("Blinding Lights - YouTube"),
+         ("Blinding Lights".to_owned(), "YouTube".to_owned())
+      );
+      assert_eq!(
+         strip_site_suffix("Blinding Lights - YouTube Music"),
+         ("Blinding Lights".to_owned(), "YouTube Music".to_owned())
+      );
+      assert_eq!(
+         strip_site_suffix("Blinding Lights | Pandora"),
+         ("Blinding Lights".to_owned(), "Pandora".to_owned())
+      );
+      assert_eq!(
+         strip_site_suffix("Blinding Lights - SoundCloud"),
+         ("Blinding Lights".to_owned(), "SoundCloud".to_owned())
+      );
+      assert_eq!(
+         strip_site_suffix("Blinding Lights | Spotify"),
+         ("Blinding Lights".to_owned(), "Spotify".to_owned())
+      );
+      assert_eq!(
+         strip_site_suffix("Blinding Lights - Amazon Music"),
+         ("Blinding Lights".to_owned(), "Amazon Music".to_owned())
+      );
+      assert_eq!(
+         strip_site_suffix("Blinding Lights"),
+         ("Blinding Lights".to_owned(), String::new())
+      );
+   }
+
+   #[test]
+   fn channel_names_are_cleaned() {
+      assert_eq!(clean_artist("The Weeknd - Topic"), "The Weeknd");
+      assert_eq!(clean_artist("KatyPerryVEVO"), "KatyPerry");
+      assert_eq!(clean_artist("Coldplay Official"), "Coldplay");
+      assert_eq!(clean_artist("Roxy Music"), "Roxy Music");
+      assert_eq!(clean_artist("VEVO"), "VEVO");
+   }
+
+   #[test]
+   fn credits_are_split_only_when_they_look_like_artists() {
+      assert_eq!(
+         split_credit("The Weeknd - Blinding Lights"),
+         Some(("The Weeknd".to_owned(), "Blinding Lights".to_owned()))
+      );
+      assert_eq!(
+         split_credit("AC/DC – Thunderstruck"),
+         Some(("AC/DC".to_owned(), "Thunderstruck".to_owned()))
+      );
+      assert_eq!(split_credit("Blinding Lights - Remastered 2011"), None);
+      assert_eq!(split_credit("Blinding Lights - Radio Edit"), None);
+      assert_eq!(split_credit("Blinding Lights"), None);
+   }
+
+   #[test]
+   fn youtube_titles_lose_the_artist_prefix() {
+      let title = "Rick Astley - Never Gonna Give You Up (Official Video)";
+      assert_eq!(
+         strip_artist_prefix(title, "Rick Astley"),
+         Some((
+            "Never Gonna Give You Up (Official Video)".to_owned(),
+            Some("Rick Astley".to_owned())
+         ))
+      );
+      assert_eq!(
+         strip_artist_prefix("Katy Perry - Firework", "KatyPerry"),
+         Some(("Firework".to_owned(), Some("Katy Perry".to_owned())))
+      );
+      assert_eq!(strip_artist_prefix(title, "Someone Else"), None);
+   }
+
+   #[test]
+   fn browser_sessions_are_normalized() {
+      let (title, artist, source) = normalize(
+         "Katy Perry - Firework (Official Video) - YouTube",
+         "KatyPerryVEVO",
+         "",
+         "Google Chrome",
+      );
+      assert_eq!(title, "Firework (Official Video)");
+      assert_eq!(artist, "Katy Perry");
+      assert_eq!(source, "YouTube");
+
+      let (title, artist, source) = normalize(
+         "Rick Astley - Never Gonna Give You Up (Official Video)",
+         "",
+         "Rick Astley",
+         "Google Chrome",
+      );
+      assert_eq!(title, "Never Gonna Give You Up (Official Video)");
+      assert_eq!(artist, "Rick Astley");
+      assert_eq!(source, "Google Chrome");
+
+      let (title, artist, source) = normalize(
+         "Blinding Lights - YouTube Music",
+         "",
+         "",
+         "Google Chrome",
+      );
+      assert_eq!(title, "Blinding Lights");
+      assert_eq!(artist, "");
+      assert_eq!(source, "YouTube Music");
+
+      let (title, artist, source) = normalize(
+         "The Weeknd - Blinding Lights - YouTube",
+         "",
+         "",
+         "Microsoft Edge",
+      );
+      assert_eq!(title, "Blinding Lights");
+      assert_eq!(artist, "The Weeknd");
+      assert_eq!(source, "YouTube");
+   }
+
+   #[test]
+   fn empty_site_titles_are_dropped() {
+      let (title, _, _) = normalize("YouTube", "", "", "Google Chrome");
+      assert!(title.is_empty());
+      let (title, _, _) = normalize("Pandora", "", "", "Google Chrome");
+      assert!(title.is_empty());
+      let (title, _, _) = normalize("Music", "Madonna", "", "Spotify");
+      assert_eq!(title, "Music");
+      let (title, _, _) = normalize("Google Chrome", "", "", "Google Chrome");
+      assert!(title.is_empty());
+   }
+
+   #[test]
+   fn known_tab_formats_are_parsed() {
+      let (title, artist, source) = normalize(
+         "Blinding Lights - song and lyrics by The Weeknd | Spotify",
+         "",
+         "",
+         "Google Chrome",
+      );
+      assert_eq!(title, "Blinding Lights");
+      assert_eq!(artist, "The Weeknd");
+      assert_eq!(source, "Spotify");
+
+      let (title, artist, source) = normalize(
+         "Stream Blinding Lights by The Weeknd | Listen online for free on SoundCloud",
+         "",
+         "",
+         "Firefox",
+      );
+      assert_eq!(title, "Blinding Lights");
+      assert_eq!(artist, "The Weeknd");
+      assert_eq!(source, "SoundCloud");
+   }
+
+   #[test]
+   fn reports_from_the_extension_are_parsed() {
+      let reading = report_reading(
+         br#"{"title":"Blinding Lights","artist":"The Weeknd","album":"After Hours","state":"Playing","source":"Pandora","player":"Google Chrome"}"#,
+      )
+      .expect("report parses");
+      assert_eq!(reading.title, "Blinding Lights");
+      assert_eq!(reading.artist, "The Weeknd");
+      assert_eq!(reading.album, "After Hours");
+      assert_eq!(reading.source, "Pandora");
+      assert_eq!(reading.player, "Google Chrome");
+      assert_eq!(reading.status, "Playing");
+      assert!(report_reading(br#"{"title":"","state":"Playing"}"#).is_none());
+      assert!(report_reading(br#"{"title":"Song","state":"Stopped"}"#).is_none());
+      assert!(report_reading(b"not json").is_none());
+   }
+
+   #[test]
+   fn the_freshest_playing_source_wins() {
+      let app = sample("Spotify", "Playing");
+      let browser = sample("Google Chrome", "Playing");
+      let tab = sample("Google Chrome", "Playing");
+      let mut tab_playing = tab.clone();
+      tab_playing.source = "Pandora".to_owned();
+      let mut tab_paused = tab_playing.clone();
+      tab_paused.status = "Paused".to_owned();
+
+      assert_eq!(
+         choose(Some(app.clone()), Some(tab_playing.clone()))
+            .map(|reading| reading.player)
+            .as_deref(),
+         Some("Spotify")
+      );
+      assert_eq!(
+         choose(Some(browser.clone()), Some(tab_playing.clone()))
+            .map(|reading| reading.source)
+            .as_deref(),
+         Some("Pandora")
+      );
+      assert_eq!(
+         choose(Some(browser.clone()), Some(tab_paused.clone()))
+            .map(|reading| reading.source)
+            .as_deref(),
+         Some("Google Chrome")
+      );
+      let mut app_paused = app.clone();
+      app_paused.status = "Paused".to_owned();
+      assert_eq!(
+         choose(Some(app_paused.clone()), Some(tab_playing.clone()))
+            .map(|reading| reading.source)
+            .as_deref(),
+         Some("Pandora")
+      );
+      assert_eq!(
+         choose(Some(app_paused.clone()), Some(tab_paused.clone()))
+            .map(|reading| reading.source)
+            .as_deref(),
+         Some("Spotify")
+      );
+      assert_eq!(
+         choose(None, Some(tab_playing.clone()))
+            .map(|reading| reading.source)
+            .as_deref(),
+         Some("Pandora")
+      );
+      assert_eq!(choose(None, None).map(|reading| reading.title), None);
    }
 
    #[test]
@@ -440,16 +1201,17 @@ mod tests {
    fn json_escapes_text() {
       let reading = Reading {
          player: "Spotify".to_owned(),
+         source: "Spotify".to_owned(),
          title: "Say \"hi\"\\\n".to_owned(),
          artist: "A\tB".to_owned(),
          album: String::new(),
          duration_ms: 210_000,
          position_ms: 65_432,
-         status: "Playing",
+         status: "Playing".to_owned(),
       };
       assert_eq!(
          reading.to_json(),
-         "{\"player\":\"Spotify\",\"title\":\"Say \\\"hi\\\"\\\\\\n\",\"artist\":\"A\\tB\",\"album\":\"\",\"durationMs\":210000,\"positionMs\":65432,\"status\":\"Playing\"}"
+         "{\"player\":\"Spotify\",\"source\":\"Spotify\",\"title\":\"Say \\\"hi\\\"\\\\\\n\",\"artist\":\"A\\tB\",\"album\":\"\",\"durationMs\":210000,\"positionMs\":65432,\"status\":\"Playing\"}"
       );
    }
 }

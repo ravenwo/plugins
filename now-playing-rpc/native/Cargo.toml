@@ -1,6 +1,6 @@
 [package]
 name        = "raven-now-playing-native"
-version     = "0.1.0"
+version     = "0.2.0"
 edition     = "2024"
 publish     = false
 description = "Windows media session helper for the now-playing-rpc Raven plugin"
@@ -12,6 +12,8 @@ crate-type = [ "cdylib" ]
 [workspace]
 
 [dependencies]
+serde          = { version = "1", features = [ "derive" ] }
+serde_json     = "1"
 windows        = { version = "0.62", features = [ "Media_Control", "Foundation" ] }
 windows-future = "0.3"
 

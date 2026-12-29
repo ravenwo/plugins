@@ -33,8 +33,8 @@ use raven::plugin::{
    },
 };
 
-const NATIVE_URL: &str = "https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-1/raven_now_playing-x86_64-pc-windows-msvc.dll";
-const NATIVE_SHA256: &str = "c6785601345281a5e547aa54129aaae78d3f3ac93a4641b1db68ba6c8fa0e980";
+const NATIVE_URL: &str = "https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-2/raven_now_playing-x86_64-pc-windows-msvc.dll";
+const NATIVE_SHA256: &str = "fd5d3a4501c33c5dc40cd07af839d65dfe7f4c5a8bacb7e49d45b8d41fdeef64";
 const MAX_TEXT: usize = 128;
 const CACHE_LIMIT: usize = 60;
 const TRACK_WAIT_MS: u64 = 1000;
@@ -89,6 +89,8 @@ struct Media {
    artist:        String,
    #[json(default)]
    album:         String,
+   #[json(default)]
+   source:        String,
    #[json(rename = "durationMs", default)]
    duration_ms:   f64,
    #[json(rename = "positionMs", default)]
@@ -184,10 +186,19 @@ fn ms(value: f64, fallback: f64) -> f64 {
 
 fn truncate(value: &str) -> String {
    let text = value.split_whitespace().collect::<Vec<_>>().join(" ");
-   if text.chars().count() <= MAX_TEXT {
+   if text.len() <= MAX_TEXT {
       return text;
    }
-   let cut = text.chars().take(MAX_TEXT - 1).collect::<String>();
+   let mut cut = String::with_capacity(MAX_TEXT);
+   let mut used = 0usize;
+   for ch in text.chars() {
+      let size = ch.len_utf8();
+      if used + size > MAX_TEXT - 3 {
+         break;
+      }
+      cut.push(ch);
+      used += size;
+   }
    format!("{}…", cut.trim_end())
 }
 
@@ -477,27 +488,109 @@ fn lyrics_from(value: &Value) -> Option<Lyrics> {
    (synced.is_some() || plain.is_some()).then_some(Lyrics { synced, plain })
 }
 
-async fn fetch_lyrics(title: &str, artist: &str, album: &str, duration_ms: f64) -> Option<Lyrics> {
-   let track = title.trim();
-   if track.is_empty() {
+fn split_title(title: &str) -> Option<(String, String)> {
+   let mut found: Option<(usize, usize)> = None;
+   for sep in [" - ", " – ", " — "] {
+      if let Some(at) = title.find(sep)
+         && found.is_none_or(|(best, _)| at < best)
+      {
+         found = Some((at, sep.len()));
+      }
+   }
+   let (at, len) = found?;
+   let left = title.get(..at).unwrap_or_default().trim();
+   let right = title.get(at + len..).unwrap_or_default().trim();
+   (!left.is_empty() && !right.is_empty() && left.chars().count() <= 60)
+      .then(|| (left.to_owned(), right.to_owned()))
+}
+
+fn squeezed(value: &str) -> String {
+   value
+      .chars()
+      .filter(|ch| ch.is_alphanumeric())
+      .flat_map(char::to_lowercase)
+      .collect()
+}
+
+fn strip_leading_artist(title: &str, artist: &str) -> Option<String> {
+   let wanted = squeezed(artist);
+   if wanted.chars().count() < 2 {
       return None;
    }
-   let clean = clean_title(track);
-   let singer = artist.trim();
+   for sep in [" - ", " – ", " — ", " | ", ": "] {
+      let Some(at) = title.find(sep) else {
+         continue;
+      };
+      let prefix = title.get(..at).unwrap_or_default().trim();
+      if squeezed(prefix) != wanted {
+         continue;
+      }
+      let rest = title.get(at + sep.len()..).unwrap_or_default().trim();
+      if !rest.is_empty() {
+         return Some(rest.to_owned());
+      }
+   }
+   None
+}
+
+fn lookup_candidates(title: &str, artist: &str) -> Vec<(String, String)> {
+   let mut out: Vec<(String, String)> = Vec::new();
+   let mut add = |track: &str, singer: &str| {
+      let track = track.split_whitespace().collect::<Vec<_>>().join(" ");
+      let singer = singer.split_whitespace().collect::<Vec<_>>().join(" ");
+      if track.is_empty() {
+         return;
+      }
+      let pair = (track, singer);
+      if !out.contains(&pair) {
+         out.push(pair);
+      }
+   };
+   let title = title.trim();
+   let artist = artist.trim();
+   if title.is_empty() {
+      return out;
+   }
+   add(title, artist);
+   let clean = clean_title(title);
+   add(&clean, artist);
+   if !artist.is_empty() {
+      let clean_artist = clean_title(artist);
+      add(&clean, &clean_artist);
+      if let Some(rest) = strip_leading_artist(title, artist) {
+         add(&rest, artist);
+         add(&clean_title(&rest), &clean_artist);
+      } else if let Some(rest) = strip_leading_artist(&clean, artist) {
+         add(&rest, &clean_artist);
+      }
+   } else if let Some((left, right)) = split_title(title) {
+      let left_clean = clean_title(&left);
+      let right_clean = clean_title(&right);
+      add(&right_clean, &left_clean);
+      add(&left_clean, &right_clean);
+      add(&right, &left);
+      add(&left, &right);
+   }
+   out.truncate(6);
+   out
+}
+
+async fn fetch_lyrics(
+   candidates: &[(String, String)],
+   album: &str,
+   duration_ms: f64,
+) -> Option<Lyrics> {
+   if candidates.is_empty() {
+      return None;
+   }
    let album_name = album.trim();
    let duration = (duration_ms / 1000.0).round() as i64;
    let base = "https://lrclib.net/api";
 
-   let mut names: Vec<&str> = Vec::new();
-   for name in [track, clean.as_str()] {
-      if !name.is_empty() && !names.contains(&name) {
-         names.push(name);
-      }
-   }
-   for name in &names {
-      let mut pairs = vec![("track_name", (*name).to_owned())];
+   for (track, singer) in candidates {
+      let mut pairs = vec![("track_name", track.clone())];
       if !singer.is_empty() {
-         pairs.push(("artist_name", singer.to_owned()));
+         pairs.push(("artist_name", singer.clone()));
       }
       if !album_name.is_empty() {
          pairs.push(("album_name", album_name.to_owned()));
@@ -513,24 +606,33 @@ async fn fetch_lyrics(title: &str, artist: &str, album: &str, duration_ms: f64) 
       }
    }
 
-   let mut search_names: Vec<&str> = Vec::new();
-   for name in [clean.as_str(), track] {
-      if !name.is_empty() && !search_names.contains(&name) {
-         search_names.push(name);
+   if !album_name.is_empty() || duration > 0 {
+      for (track, singer) in candidates {
+         let mut pairs = vec![("track_name", track.clone())];
+         if !singer.is_empty() {
+            pairs.push(("artist_name", singer.clone()));
+         }
+         let url = format!("{base}/get?{}", query(&pairs));
+         if let Some(body) = get_json(&url).await
+            && let Some(lyrics) = lyrics_from(&body)
+         {
+            return Some(lyrics);
+         }
       }
    }
+
    let mut searches: Vec<Vec<(&str, String)>> = Vec::new();
-   for name in search_names {
+   for (track, singer) in candidates {
       if !singer.is_empty() {
          searches.push(vec![
-            ("track_name", name.to_owned()),
-            ("artist_name", singer.to_owned()),
+            ("track_name", track.clone()),
+            ("artist_name", singer.clone()),
          ]);
       }
       let words = if singer.is_empty() {
-         name.to_owned()
+         track.clone()
       } else {
-         format!("{name} {singer}")
+         format!("{track} {singer}")
       };
       searches.push(vec![("q", words)]);
    }
@@ -742,11 +844,18 @@ async fn from_deezer(title: &str, artist: &str) -> Option<String> {
    best.and_then(|(_, cover)| cover)
 }
 
-async fn find_cover(title: &str, artist: &str) -> Option<String> {
-   if let Some(url) = from_itunes(title, artist).await {
-      return Some(url);
+async fn find_cover(candidates: &[(String, String)]) -> Option<String> {
+   for (title, artist) in candidates {
+      if let Some(url) = from_itunes(title, artist).await {
+         return Some(url);
+      }
    }
-   from_deezer(title, artist).await
+   for (title, artist) in candidates {
+      if let Some(url) = from_deezer(title, artist).await {
+         return Some(url);
+      }
+   }
+   None
 }
 
 
@@ -825,20 +934,15 @@ async fn run_lookup(tag: u32, id: u64) {
    let Some(pending) = STATE.with_borrow_mut(|state| state.pending.remove(&id)) else {
       return;
    };
+   let candidates = lookup_candidates(&pending.title, &pending.artist);
    if tag == LYRICS {
-      let lyrics = fetch_lyrics(
-         &pending.title,
-         &pending.artist,
-         &pending.album,
-         pending.duration_ms,
-      )
-      .await;
+      let lyrics = fetch_lyrics(&candidates, &pending.album, pending.duration_ms).await;
       store_lookup(&pending.key, |lookup| {
          lookup.lyrics = lyrics;
          lookup.lyrics_done = true;
       });
    } else if tag == COVER {
-      let cover = find_cover(&pending.title, &pending.artist).await;
+      let cover = find_cover(&candidates).await;
       store_lookup(&pending.key, |lookup| {
          lookup.cover = cover;
          lookup.cover_done = true;
@@ -932,24 +1036,41 @@ async fn tick(options: &Options) {
 
    let key = track_key(&media);
    let view = look_up(&key, &media);
-   let lyric = if options.show_lyric {
+   let cleaned = clean_title(&media.title);
+   let title = if cleaned.is_empty() {
+      media.title.trim().to_owned()
+   } else {
+      cleaned
+   };
+   if title.is_empty() {
+      clear_shown().await;
+      return;
+   }
+   let lyric = if options.show_lyric && media.duration_ms > 0.0 {
       current_line(view.lyrics.as_ref(), media.position_ms, media.duration_ms)
    } else {
       String::new()
    };
-   let artist = if media.artist.is_empty() {
-      media.player.clone()
+   let fallback = if media.source.trim().is_empty() {
+      media.player.trim()
    } else {
-      media.artist.clone()
+      media.source.trim()
+   };
+   let artist = if !media.artist.trim().is_empty() {
+      media.artist.trim().to_owned()
+   } else if !fallback.is_empty() {
+      fallback.to_owned()
+   } else {
+      "Unknown player".to_owned()
    };
    let playing = media.status == "Playing";
    let details = truncate(&if lyric.is_empty() {
-      media.title.clone()
+      title.clone()
    } else {
-      format!("{} — {}", media.title, artist)
+      format!("{} — {}", title, artist)
    });
    let second = truncate(if lyric.is_empty() { &artist } else { &lyric });
-   let hover = if !media.album.is_empty() && media.album != media.title {
+   let hover = if !media.album.is_empty() && media.album != title {
       format!("{artist} — {}", media.album)
    } else {
       artist.clone()
@@ -1017,7 +1138,7 @@ async fn tick(options: &Options) {
          let mut line = format!(
             "{}: {} — {}",
             if playing { "playing" } else { "paused" },
-            media.title,
+            title,
             artist
          );
          if !lyric.is_empty() {
@@ -1052,8 +1173,8 @@ struct NowPlayingRpc;
    settings: Options,
    grants: [presence, http, native],
    description: "Shows what you are listening to on your profile: song, artist, cover art, time left and the current lyric line",
-   warning: "Reads what Windows reports as playing, looks up lyrics and cover art on the internet, and runs its own helper library to read the Windows media session",
-   version: "0.1.0",
+   warning: "Reads what Windows reports as playing, looks up lyrics and cover art on the internet, and runs its own helper library to read the Windows media session and browser reports",
+   version: "0.2.0",
    author: "Raven",
    platform: "windows",
    enabled: false,

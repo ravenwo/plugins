@@ -7,15 +7,40 @@ left and the current lyric line. Windows only. Ported from the
 | File | What it is |
 | :--- | :--- |
 | `src/lib.rs` | The plugin: polls the media session, looks up lyrics and cover art, sets the activity. |
-| `native/` | A Windows x64 helper library that reads the system media session (Spotify, browsers, VLC, anything Windows reports). Its own Cargo workspace, not part of the plugin build. |
+| `native/` | A Windows x64 helper library that reads the system media session (Spotify, browsers, VLC, anything Windows reports) and accepts reports from the Raven Web browser extension. Its own Cargo workspace, not part of the plugin build. |
 
 No Spotify login or tokens are used. Lyrics come from
 [LRCLIB](https://lrclib.net) and cover art from iTunes Search, then Deezer.
 
+## Players and sites
+
+The helper reads every Windows media session, not only the current one, and
+skips sessions whose title is empty. It works with desktop players (Spotify,
+Apple Music, iTunes, VLC, Media Player, foobar2000, MusicBee, AIMP, Winamp,
+TIDAL, Deezer) and with browsers that publish media controls (YouTube, YouTube
+Music, SoundCloud, Spotify Web, Amazon Music, Deezer, TIDAL, Qobuz).
+
+Browser tabs often put the site name in the title, the artist in the channel
+name, or nothing at all. The helper removes site suffixes (` - YouTube`,
+` - YouTube Music`, ` | Pandora`, ` - SoundCloud` and others), splits
+`Artist - Song` titles, cleans channel names (` - Topic`, `VEVO`, `Official`),
+and reads `Song - song and lyrics by Artist` (Spotify Web) and
+`Stream Song by Artist` (SoundCloud) tab titles. It returns the site or service
+in the `source` field.
+
+Pandora does not publish song data to Windows. For Pandora, install the Raven
+Web browser extension: its content script reads the Pandora player page and
+sends the song to the helper on `http://127.0.0.1:47610` to `47619`. A playing
+desktop player wins over a browser; a Pandora report wins over a browser media
+session. Extension reports have no timeline, so they show the artist instead of
+a lyric line.
+
 ## How it works
 
 - `native/` exports `now_playing`, which asks Windows' Global System Media
-  Transport Controls what is playing and replies with JSON.
+  Transport Controls what is playing, checks for a fresh browser report, and
+  replies with JSON (`player`, `source`, `title`, `artist`, `album`,
+  `durationMs`, `positionMs`, `status`).
 - The plugin loads the helper library once the user allows native code, checks
   it every `pollMs` and sets a Listening activity for the application ID in the
   settings. A media read that takes over 150 ms is given up and tried again on
@@ -23,8 +48,14 @@ No Spotify login or tokens are used. Lyrics come from
 - The first line is `Song — Artist` while a lyric line is shown, else `Song`.
   The second line is the current lyric line, else the artist. The big picture is
   the cover art. While playing, the activity counts down the time left.
-- Lyric and cover lookups are cached for the last 60 songs. A new song waits up
-  to a second for them so the first update is complete.
+- The first line is cleaned for display (`(Official Video)` and similar labels
+  are dropped). When the artist is empty, the second line shows the site or
+  player name instead. A lyric line needs a known duration, so browser tabs and
+  extension reports without one show the artist.
+- Lyric and cover lookups try several title and artist pairs (raw, cleaned,
+  and split in both orders when the artist is missing) and are cached for the
+  last 60 songs. A new song waits up to a second for them so the first update is
+  complete.
 
 ## Settings
 
@@ -48,7 +79,7 @@ time the plugin loads its library, and reloads the plugin when the user
 accepts. The library is a GitHub release asset of this repository, pinned by
 URL and SHA-256 in `src/lib.rs`:
 
-`https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-1/raven_now_playing-x86_64-pc-windows-msvc.dll`
+`https://github.com/ravenwo/plugins/releases/download/now-playing-rpc-native-2/raven_now_playing-x86_64-pc-windows-msvc.dll`
 
 To change the helper library:
 
