@@ -2,7 +2,7 @@
 
 Shows what you are listening to on your profile: song, artist, cover art, time
 left and the current lyric line. Windows only. Ported from the
-[now-playing-rpc](https://github.com/ravenwo) desktop app.
+`now-playing-rpc` desktop app.
 
 | File | What it is |
 | :--- | :--- |
