@@ -6,6 +6,8 @@ Raven port of [OrionQuests](https://github.com/nyxxbit/discord-quest-completer) 
 
 The plugin header sets `@enabled false`, so it loads off by default. Auto Start is off, so even when the plugin is loaded it does not run quests until you use `/orion start` or turn Auto Start on. Auto Enroll is on, reward auto-claim is off, and watching for accepted quests is off.
 
+**Raven 0.3.13 and older:** the catalog installer turns a newly installed plugin on even when its header says `@enabled false`, and saves that choice. Turn **Orion Quests** off in Raven Settings → Plugins after installing if you want it off. With Auto Start off it still does not run quests until you use `/orion start` or turn on Watch for enrollments.
+
 ## Requirements
 
 - Raven on the official Discord desktop app.
