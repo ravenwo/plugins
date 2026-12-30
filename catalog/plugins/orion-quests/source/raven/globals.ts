@@ -41,7 +41,9 @@ export const clearInterval = clearTimeout;
 
 /** Raven prints anything but a string as JSON, and the JSON of an Error is {}. */
 const print = (level: "debug" | "info" | "warn" | "error") => (...args: unknown[]) =>
-    raven.log[level](...args.map(arg => arg instanceof Error ? `${arg}\n${arg.stack}` : arg));
+    raven.log[level](...args.map(arg => arg instanceof Error
+        ? `${arg}\n${arg.stack}`
+        : typeof arg === "string" ? arg.replaceAll("`/orion start`", "the Start button in settings") : arg));
 export const console = { debug: print("debug"), log: print("info"), info: print("info"), warn: print("warn"), error: print("error") };
 
 export class AbortController {

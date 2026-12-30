@@ -70,7 +70,7 @@
   };
   var clearInterval = clearTimeout;
   var print = (level) => (...args) => raven.log[level](...args.map((arg) => arg instanceof Error ? `${arg}
-${arg.stack}` : arg));
+${arg.stack}` : typeof arg === "string" ? arg.replaceAll("`/orion start`", "the Start button in settings") : arg));
   var console = { debug: print("debug"), log: print("info"), info: print("info"), warn: print("warn"), error: print("error") };
   var AbortController = class {
     constructor() {
@@ -419,14 +419,29 @@ ${arg.stack}` : arg));
     type: "notice",
     variant: "danger"
   };
+  var startButton;
+  function setStartButton(handler) {
+    startButton = handler;
+  }
+  function plain(description) {
+    return description?.replaceAll(" in /orion status", "").replaceAll("use the /orion start slash command", "use the Start button in settings").replaceAll("running /orion start", "pressing Start").replaceAll("until the next /orion start", "until the next Start").replaceAll("/orion start", "Start").replaceAll("/orion stop", "Stopping the engine");
+  }
   function definePluginSettings(schema) {
     const shown = Object.entries(schema).filter(([key]) => !(key in FIXED));
-    const specs = { warning: WARNING };
+    const specs = {
+      warning: WARNING,
+      start: {
+        type: "button",
+        title: "Start",
+        description: "Read the quest list and start completing the quests Orion can handle.",
+        onPress: () => startButton?.()
+      }
+    };
     for (const [key, s] of shown) {
       specs[key] = {
         type: s.type,
         title: key.replace(/^./, (c) => c.toUpperCase()).replace(/([a-z])([A-Z])/g, "$1 $2"),
-        description: s.description,
+        description: plain(s.description),
         default: s.markers ? String(s.default) : s.default,
         ...s.onChange && { onChange: s.onChange },
         ...s.markers && { options: s.markers.map((value) => ({ value: String(value), label: String(value) })) }
@@ -4360,7 +4375,6 @@ ${response}
   });
 
   // raven/index.ts
-  var [orion] = index_default.commands;
   var loaded = true;
   var started = false;
   function startPlugin() {
@@ -4371,25 +4385,18 @@ ${response}
   function refresh() {
     return refreshQuests().catch((e) => raven.log.warn(`Could not read the quest list: ${e?.message ?? e}`));
   }
-  raven.commands.register({
-    name: orion.name,
-    description: orion.description,
-    options: orion.options.map(({ name, description, type, required, choices }) => ({
-      name,
-      description,
-      type,
-      required,
-      ...choices && { choices: choices.map(({ name: name2, value }) => ({ name: name2, value })) }
-    })),
-    async execute(_text, ctx) {
-      const args = Object.entries(ctx.options ?? {}).map(([name, value]) => ({ name, value }));
-      if (!started) {
-        await refresh();
-        startPlugin();
-      }
-      if (ctx.options?.action === "start") await refresh();
-      await orion.execute(args, { channel: { id: ctx.channelId } });
-    }
+  function tell(message) {
+    raven.log.info(`[OrionQuests] ${message}`);
+    raven.ui?.toast?.(message);
+  }
+  setStartButton(() => {
+    void (async () => {
+      if (!loaded) return;
+      startPlugin();
+      await refresh();
+      if (!loaded) return;
+      tell(await index_default.controlEngine("start"));
+    })().catch((e) => tell(`Could not start: ${e?.message ?? e}`));
   });
   for (const [event, handler] of Object.entries(index_default.flux ?? {})) FluxDispatcher.subscribe(event, handler);
   raven.onUnload(() => {

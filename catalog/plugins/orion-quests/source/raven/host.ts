@@ -235,14 +235,40 @@ const WARNING = {
     variant: "danger",
 };
 
+let startButton: (() => void) | undefined;
+
+/** raven/index.ts sets this; the Start setting calls it. */
+export function setStartButton(handler: () => void): void {
+    startButton = handler;
+}
+
+/** The engine text names the Vencord slash command; Raven uses the Start button instead. */
+function plain(description: string | undefined): string | undefined {
+    return description
+        ?.replaceAll(" in /orion status", "")
+        .replaceAll("use the /orion start slash command", "use the Start button in settings")
+        .replaceAll("running /orion start", "pressing Start")
+        .replaceAll("until the next /orion start", "until the next Start")
+        .replaceAll("/orion start", "Start")
+        .replaceAll("/orion stop", "Stopping the engine");
+}
+
 export function definePluginSettings(schema: Record<string, any>) {
     const shown = Object.entries(schema).filter(([key]) => !(key in FIXED));
-    const specs: Record<string, any> = { warning: WARNING };
+    const specs: Record<string, any> = {
+        warning: WARNING,
+        start: {
+            type: "button",
+            title: "Start",
+            description: "Read the quest list and start completing the quests Orion can handle.",
+            onPress: () => startButton?.(),
+        },
+    };
     for (const [key, s] of shown) {
         specs[key] = {
             type: s.type,
             title: key.replace(/^./, c => c.toUpperCase()).replace(/([a-z])([A-Z])/g, "$1 $2"),
-            description: s.description,
+            description: plain(s.description),
             default: s.markers ? String(s.default) : s.default,
             ...(s.onChange && { onChange: s.onChange }),
             ...(s.markers && { options: s.markers.map((value: number) => ({ value: String(value), label: String(value) })) }),

@@ -4,29 +4,24 @@
 
 Raven port of [OrionQuests](https://github.com/nyxxbit/discord-quest-completer) v4.12.0 by nyxxbit (MIT), built from commit `264351f`. It uses Discord's own Quest API through Raven to accept quests, report video progress, and send game and activity heartbeats.
 
-The plugin header sets `@enabled false`, so it loads off by default. Auto Start is off, so even when the plugin is loaded it does not run quests until you use `/orion start` or turn Auto Start on. Auto Enroll is on, reward auto-claim is off, and watching for accepted quests is off.
+The plugin header sets `@enabled false`, so it loads off by default. Auto Start is off, so even when the plugin is loaded it does not run quests until you press **Start** in its settings or turn Auto Start on. Auto Enroll is on, reward auto-claim is off, and watching for accepted quests is off.
 
-**Raven 0.3.13 and older:** the catalog installer turns a newly installed plugin on even when its header says `@enabled false`, and saves that choice. Turn **Orion Quests** off in Raven Settings → Plugins after installing if you want it off. With Auto Start off it still does not run quests until you use `/orion start` or turn on Watch for enrollments.
+**Raven 0.3.13 and older:** the catalog installer turns a newly installed plugin on even when its header says `@enabled false`, and saves that choice. Turn **Orion Quests** off in Raven Settings → Plugins after installing if you want it off. With Auto Start off it still does not run quests until you press **Start** in its settings or turn on Watch for enrollments.
 
 ## Requirements
 
 - Raven on the official Discord desktop app.
-- Permissions: `discord` (read and write Discord API as you) and `messages` (show the `/orion` reply in the channel).
+- Permissions: `discord` (read and write Discord API as you) and `messages`.
 
 ## Use
 
-In any Discord text channel:
+Open Raven Settings → Plugins → Orion Quests and press **Start**. It reads the quest list, accepts and runs the quests it can handle, and shows a short message with the result. Turn on **Auto start** in the same page to start the engine when the plugin loads.
 
-- `/orion start` accepts and runs the quests it can handle.
-- `/orion status` shows the current tasks and Orb balance.
-- `/orion stop` stops the run and ends game heartbeats.
-- `/orion pause [quest]` pauses one running or queued quest, or all of them.
-- `/orion resume [quest]` resumes one paused quest, or all of them.
-
-Pause and resume match a quest by name, a unique part of the name, or its ID.
+Raven's plugin slash-command handling can crash Discord on this build, so Orion does not register a `/orion` command. Use the **Start** button in its settings instead. To stop the engine, turn the plugin off or press **Reload** in its settings.
 
 ## Settings
 
+- **Start**: start the engine now and show the result.
 - **Auto start**: start the engine when the plugin loads. Off by default.
 - **Auto enroll**: accept quests with Discord's API before running them. On by default. Turn it off to run only quests you accepted yourself.
 - **Orb quests only**: skip quests that pay no Orbs.

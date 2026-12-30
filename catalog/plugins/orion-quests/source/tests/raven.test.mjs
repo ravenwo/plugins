@@ -38,11 +38,11 @@ function ravenHost(quests, options = {}) {
     const sleepers = [];
     const sent = [];
     const logs = [];
-    const messages = [];
+    const toasts = [];
     const storage = new Map();
     let schema = {};
     let chosen = {};
-    let command, unload = () => { }, switched = (_id) => { };
+    let command, commandRegistrations = 0, unload = () => { }, switched = (_id) => { };
     let responseHook = null;
     const lastBeat = new Map();
 
@@ -86,8 +86,9 @@ function ravenHost(quests, options = {}) {
                 return values;
             },
         },
-        commands: { register: c => { command = c; return () => { }; } },
-        messages: { addLocal(channelId, content) { assert.equal(channelId, "7"); messages.push(content); return "1"; } },
+        commands: { register: c => { commandRegistrations++; command = c; return () => { }; } },
+        messages: { addLocal() { throw new Error("no slash command should send a channel message"); } },
+        ui: { toast: message => { toasts.push(message); } },
         onAccountSwitch: fn => { switched = fn; },
         onUnload: fn => { unload = fn; },
         discord: {
@@ -155,17 +156,17 @@ function ravenHost(quests, options = {}) {
         }
         now = until;
     }
-    async function orion(action, quest) {
-        const opts = { action, ...(quest !== undefined && { quest }) };
-        const done = command.execute(action, { channelId: "7", currentUserId: null, options: opts, reply() { } });
+    async function start() {
+        assert.equal(typeof schema.start?.onPress, "function", "the settings page has a Start button");
+        schema.start.onPress();
         await run(2000);
-        await done;
-        return messages.at(-1) ?? "";
+        await settle();
+        return toasts.at(-1) ?? "";
     }
     const switchTo = (id) => { userId = id; switched(id); };
     return {
-        run, orion, sent, logs, schema, get command() { return command; }, switchTo,
-        chosen: () => chosen, unload: () => unload(), lists: () => lists,
+        run, start, sent, logs, schema, get command() { return command; }, registered: () => commandRegistrations, switchTo,
+        toasts, chosen: () => chosen, unload: () => unload(), lists: () => lists,
         hook: () => responseHook, quest: id => quests.find(q => q.id === id),
     };
 }
@@ -184,7 +185,7 @@ test("header keeps the plugin desktop-only, off by default, and warns about the 
 test("a video and a game quest complete through the unchanged engine", async () => {
     const host = ravenHost([apiQuest(VIDEO, "WATCH_VIDEO", 30, "A video"), apiQuest(GAME, "PLAY_ON_DESKTOP", 120, "A game")]);
     await host.run(1000);
-    assert.match(await host.orion("start"), /start/i);
+    assert.match(await host.start(), /start/i);
     await host.run(10 * 60_000);
 
     const to = (id, action) => host.sent.filter(r => r.path === `/quests/${id}/${action}`);
@@ -206,7 +207,7 @@ test("a quest accepted while its game is up is played by the same process", asyn
     first.user_status = { user_id: "42", quest_id: GAME, enrolled_at: "2026-12-27T00:00:00Z", completed_at: null, progress: {} };
     const host = ravenHost([first, second], { enrollDelay: 10_000 });
     await host.run(1000);
-    await host.orion("start");
+    await host.start();
     await host.run(10 * 60_000);
 
     const beats = (id) => host.sent.filter(r => r.path === `/quests/${id}/heartbeat`);
@@ -217,45 +218,20 @@ test("a quest accepted while its game is up is played by the same process", asyn
     assert.ok(host.logs.some(l => l.includes("All available quests are completed!")), host.logs.join("\n"));
 });
 
-test("stopping takes the game down at once, and a restart within the minute keeps its own beats", async () => {
+test("the Start button starts the engine and does not start a second run", async () => {
     const host = ravenHost([apiQuest(GAME, "PLAY_ON_DESKTOP", 900, "A game")]);
     await host.run(1000);
-    await host.orion("start");
-    await host.run(3 * 60_000 + 10_000);
-    assert.match(await host.orion("status"), /A game/);
-    await host.orion("stop");
-    assert.equal(host.sent.at(-1).body.terminal, true);
-
-    const stopped = host.sent.length;
-    await host.orion("start");
-    await host.run(2 * 60_000);
-    assert.deepEqual(host.sent.slice(stopped).map(r => r.body.terminal), [false, false, false]);
-    await host.orion("stop");
-    const count = host.sent.length;
-    await host.run(10 * 60_000);
-    assert.equal(host.sent.length, count);
-});
-
-test("pause and resume work from the command with a quest target", async () => {
-    const host = ravenHost([apiQuest(VIDEO, "WATCH_VIDEO", 60, "A video")]);
-    await host.run(1000);
-    await host.orion("start");
-    await host.run(20_000);
-    assert.match(await host.orion("status"), /A video/);
-    assert.match(await host.orion("pause", "A video"), /Paused "A video"/);
-    const count = host.sent.length;
-    await host.run(120_000);
-    assert.equal(host.sent.length, count);
-    assert.match(await host.orion("resume", "A video"), /Resumed "A video"/);
-    await host.run(180_000);
-    assert.ok(host.sent.length > count);
-    assert.ok(host.logs.some(l => l.includes("All available quests are completed!")), host.logs.join("\n"));
+    assert.match(await host.start(), /Started/);
+    await host.run(60_000);
+    assert.match(await host.start(), /Already running/);
+    assert.equal(host.sent.filter(r => r.path === `/quests/${GAME}/enroll`).length, 1);
+    assert.ok(host.logs.some(l => l.includes("Starting OrionQuests")), host.logs.join("\n"));
 });
 
 test("switching accounts ends the run without a request as the new account", async () => {
     const host = ravenHost([apiQuest(GAME, "PLAY_ON_DESKTOP", 900, "A game")]);
     await host.run(1000);
-    await host.orion("start");
+    await host.start();
     await host.run(60_000);
     const count = host.sent.length;
     assert.equal(host.sent.at(-1).body.terminal, false, "the game is running");
@@ -268,7 +244,7 @@ test("the quest list is asked for until the client is ready, and an answer ends 
     const early = ravenHost([apiQuest(VIDEO, "WATCH_VIDEO", 30, "A video")], { list(now) { if (now < 12_000) throw new Error("no request yet"); return 200; } });
     await early.run(60_000);
     assert.equal(early.lists(), 4);
-    assert.match(await early.orion("start"), /start/i);
+    assert.match(await early.start(), /start/i);
 
     const refused = ravenHost([], { list: () => 403 });
     await refused.run(60_000);
@@ -278,7 +254,7 @@ test("the quest list is asked for until the client is ready, and an answer ends 
 test("a refused heartbeat gives up with Discord's reason", async () => {
     const host = ravenHost([apiQuest(GAME, "PLAY_ON_DESKTOP", 900, "A game")], { heartbeat: { status: 401, body: { message: "Unauthorized", code: 40001 } } });
     await host.run(1000);
-    await host.orion("start");
+    await host.start();
     await host.run(10 * 60_000);
     assert.ok(host.logs.some(l => l.includes("HTTP 401, code 40001, Unauthorized")), host.logs.join("\n"));
     assert.ok(host.logs.some(l => l.includes("Nothing left to run. 1 failed.")), host.logs.join("\n"));
@@ -287,7 +263,7 @@ test("a refused heartbeat gives up with Discord's reason", async () => {
 test("a retry waits as long as Discord asked, past the hour one Raven sleep lasts", async () => {
     const host = ravenHost([apiQuest(VIDEO, "WATCH_VIDEO", 30, "A video")], { retryAfter: 2.5 * 3600 });
     await host.run(1000);
-    await host.orion("start");
+    await host.start();
     await host.run(3 * 3_600_000);
     const [first, second] = host.sent.filter(r => r.path === `/quests/${VIDEO}/enroll`);
     assert.ok(second.at - first.at >= 2.5 * 3_600_000, `retried after ${(second.at - first.at) / 3_600_000} h`);
@@ -296,7 +272,7 @@ test("a retry waits as long as Discord asked, past the hour one Raven sleep last
 test("nothing is accepted while Discord blocks new quests", async () => {
     const host = ravenHost([apiQuest(VIDEO, "WATCH_VIDEO", 30, "A video")], { blockedUntil: "2099-01-01T00:00:00Z" });
     await host.run(1000);
-    assert.match(await host.orion("start"), /1 quest\(s\) wait until/);
+    assert.match(await host.start(), /1 quest\(s\) wait until/);
     await host.run(5 * 60_000);
     assert.deepEqual(host.sent, []);
 });
@@ -304,18 +280,18 @@ test("nothing is accepted while Discord blocks new quests", async () => {
 test("an expired or missing account session never starts the engine", async () => {
     const host = ravenHost([apiQuest(VIDEO, "WATCH_VIDEO", 30, "A video")], { me: () => null });
     await host.run(1000);
-    await host.orion("start");
+    await host.start();
     assert.ok(host.logs.some(l => l.includes("current Discord user is unavailable")), host.logs.join("\n"));
     await host.run(5 * 60_000);
     assert.deepEqual(host.sent, []);
 });
 
-test("the command declares only what Raven accepts, and unloading stops the engine", async () => {
+test("Orion registers no slash command, and unloading stops the engine", async () => {
     const host = ravenHost([apiQuest(GAME, "PLAY_ON_DESKTOP", 900, "A game")]);
-    assert.deepEqual(Array.from(host.command.options, o => [o.name, o.type, !!o.required]), [["action", "text", true], ["quest", "text", false]]);
-    assert.ok(host.command.options[0].choices.every(c => c.name && c.value && !("label" in c)));
+    assert.equal(host.command, undefined);
+    assert.equal(host.registered(), 0);
     await host.run(1000);
-    await host.orion("start");
+    assert.match(await host.start(), /Started/);
     await host.run(60_000);
     host.unload();
     const count = host.sent.length;
@@ -328,7 +304,11 @@ test("the settings page warns, hides unsupported options, and stays safe to open
     const other = `${VIDEO}1`;
     const host = ravenHost([apiQuest(VIDEO, "WATCH_VIDEO", 60, "A video"), apiQuest(other, "WATCH_VIDEO", 60, "Another video")]);
     const specs = host.schema;
-    assert.deepEqual(new Set(Object.values(specs).map(s => s.type)), new Set(["notice", "switch", "select"]));
+    assert.deepEqual(new Set(Object.values(specs).map(s => s.type)), new Set(["notice", "switch", "select", "button"]));
+    assert.equal(specs.start.type, "button");
+    assert.equal(specs.start.title, "Start");
+    assert.equal(typeof specs.start.onPress, "function");
+    assert.ok(!Object.values(specs).some(s => /\/orion/.test(s.description ?? "")), "settings do not mention the removed slash command");
     const notice = specs.warning;
     assert.equal(notice.type, "notice");
     assert.equal(notice.variant, "danger");
@@ -338,7 +318,7 @@ test("the settings page warns, hides unsupported options, and stays safe to open
         assert.ok(!(hidden in specs), `${hidden} should not be shown or settable`);
     }
     for (const [key, spec] of Object.entries(specs)) {
-        if (key === "warning") continue;
+        if (key === "warning" || key === "start") continue;
         assert.ok(typeof spec.title === "string" && spec.title.length > 0, `${key} title`);
         assert.ok(["switch", "select"].includes(spec.type), `${key} type`);
         if (spec.type === "select") {
@@ -354,7 +334,7 @@ test("the settings page warns, hides unsupported options, and stays safe to open
     assert.equal(specs.videoConcurrency.default, "2");
 
     await host.run(1000);
-    await host.orion("start");
+    await host.start();
     await host.run(5 * 60_000);
     const beats = (id) => host.sent.flatMap((s, i) => s.path === `/quests/${id}/video-progress` ? [i] : []);
     const [a, b] = [beats(VIDEO), beats(other)];
@@ -376,16 +356,8 @@ test("response hooks for Discord's own quest requests do not break the engine", 
         method: "GET", path: "/quests/@me", status: 200,
         json: () => ({ quests: [apiQuest(GAME, "PLAY_ON_DESKTOP", 120, "Injected game")] }),
     });
-    await host.orion("status");
+    assert.match(await host.start(), /Started/);
     assert.ok(host.logs.filter(l => l.startsWith("error")).length === 0, host.logs.join("\n"));
-});
-
-test("a failed Orb balance read stays readable text", async () => {
-    const host = ravenHost([apiQuest(VIDEO, "WATCH_VIDEO", 30, "A video")], { balance: { status: 403, body: { message: "Forbidden" } } });
-    await host.run(1000);
-    const status = await host.orion("status");
-    assert.match(status, /Balance: unavailable, Forbidden\./);
-    assert.ok(!status.includes("[object Object]"), status);
 });
 
 test("Auto Start waits for the Discord session before it starts the engine", async () => {
@@ -407,7 +379,7 @@ test("Auto Start waits for the Discord session before it starts the engine", asy
 test("an activity quest heartbeats on the DM stream key", async () => {
     const host = ravenHost([apiQuest("1004", "PLAY_ACTIVITY", 30, "An activity", "777")]);
     await host.run(1000);
-    await host.orion("start");
+    await host.start();
     await host.run(2 * 60_000);
     const beats = host.sent.filter(r => r.path === "/quests/1004/heartbeat");
     assert.ok(beats.length >= 3, `expected activity heartbeats, got ${beats.length}`);
