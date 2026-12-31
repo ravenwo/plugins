@@ -125,6 +125,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "dm-wipe"
+version = "1.2.0"
+dependencies = [
+ "raven-sdk",
+]
+
+[[package]]
 name = "double-click-voice-channel"
 version = "0.1.0"
 dependencies = [

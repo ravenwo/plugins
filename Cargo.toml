@@ -14,6 +14,7 @@ members  = [
   "dearrow",
   "discord-rpc",
   "disable-call-idle",
+  "dm-wipe",
   "double-click-voice-channel",
   "emoji-spam",
   "favorite-anything",
